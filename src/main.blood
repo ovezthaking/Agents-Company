@@ -29,11 +29,17 @@ pub fn main() -> u8 {
             provide { OfficeApp(shared) } {
                 let opts = http.ServeOptions {
                     addr: http.LOOPBACK,
-                    tick_ms: .Some(2500),
+                    tick_ms: .Some(1000),
                 }
                 http.serve_with(port, opts) { now_ms =>
-                    sync_runtime(shared, now_ms)
-                    http.TickAction.Continue
+                    let should_stop = std.sync.Shared.with_mutex(shared) { rt => rt.shutdown_requested }
+                    if should_stop {
+                        let _ = try std.sys.Stdio.write_out("Agents Company 3D shutting down (boss exited).\n")
+                        http.TickAction.Stop
+                    } else {
+                        sync_runtime(shared, now_ms)
+                        http.TickAction.Continue
+                    }
                 }?
             }
             0u8

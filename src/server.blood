@@ -7,6 +7,7 @@ pub struct CompanyRuntime {
     pub workspace_root: str
     pub state_path: str
     pub last_sync_ms: u64
+    pub shutdown_requested: bool
 }
 
 // Route IDs for OfficeApp
@@ -17,6 +18,7 @@ const RT_PREVIEW_FILE: u32 = 4
 const RT_API_STATE: u32 = 10
 const RT_API_MODELS: u32 = 11
 const RT_API_SYNC: u32 = 12
+const RT_API_SHUTDOWN: u32 = 13
 const RT_API_HIRE: u32 = 20
 const RT_API_EMP_MODEL: u32 = 21
 const RT_API_EMP_FIRE: u32 = 22
@@ -39,6 +41,7 @@ pub fn init_runtime(workspace_root: str, agy: AgyConfig) -> CompanyRuntime needs
         workspace_root: workspace_root.clone(),
         state_path,
         last_sync_ms: 0,
+        shutdown_requested: false,
     }
 }
 
@@ -446,6 +449,7 @@ pub layer OfficeApp(shared: view std.sync.Shared<std.sync.Mutex<CompanyRuntime>>
         b.add(http.Method.Get, "/api/state", RT_API_STATE)?
         b.add(http.Method.Get, "/api/models", RT_API_MODELS)?
         b.add(http.Method.Post, "/api/sync", RT_API_SYNC)?
+        b.add(http.Method.Post, "/api/shutdown", RT_API_SHUTDOWN)?
         b.add(http.Method.Post, "/api/employees/hire", RT_API_HIRE)?
         b.add(http.Method.Post, "/api/employees/{id}/model", RT_API_EMP_MODEL)?
         b.add(http.Method.Post, "/api/employees/{id}/fire", RT_API_EMP_FIRE)?
@@ -465,6 +469,15 @@ pub layer OfficeApp(shared: view std.sync.Shared<std.sync.Mutex<CompanyRuntime>>
             RT_UI_ASSET => {
                 let rel = req.param(0) ?? ""
                 let ws = std.sync.Shared.with_mutex(shared) { rt => rt.workspace_root.clone() }
+                let dist_full = try {
+                    safe_resolve_static(std.path.join(ws, "dist/web"), rel)?
+                } catch {
+                    BadPath { .. } => return json_err(400, "bad_path", "Nieprawidłowa ścieżka."),
+                }
+                let dist_exists = (try std.sys.Fs.exists(dist_full)).ok() ?? false
+                if dist_exists {
+                    return serve_file_response(dist_full)
+                }
                 let full = try {
                     safe_resolve_static(std.path.join(ws, "web"), rel)?
                 } catch {
@@ -512,6 +525,13 @@ pub layer OfficeApp(shared: view std.sync.Shared<std.sync.Mutex<CompanyRuntime>>
                 sync_runtime(shared, now_ms)
                 let snap = std.sync.Shared.with_mutex(shared) { rt => rt.state.clone() }
                 http.Response.json<CompanyState>(200, snap)
+            }
+            RT_API_SHUTDOWN => {
+                std.sync.Shared.with_mutex(shared) { rt =>
+                    rt.shutdown_requested = true
+                    let _ = try save_state(rt.state_path, rt.state)
+                }
+                json_ok("Zamykanie biura Agents Company 3D… Do zobaczenia, Szefie!", "", "", "")
             }
             RT_API_HIRE => {
                 let raw = (try std.text.from_utf8_slice(req.body_bytes())).ok() ?? ""

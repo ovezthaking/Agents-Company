@@ -324,26 +324,7 @@
     }
   ],
   "fired_recent": [],
-  "projects": [
-    {
-      "slug": "simple-boom",
-      "category": "web",
-      "title": "Simple Boom",
-      "path": "./projects/web/simple-boom",
-      "has_index_html": false,
-      "has_run_sh": false,
-      "native_stack": "Auto",
-      "files": [
-        "assets",
-        "css",
-        "js"
-      ],
-      "assigned_employee_id": "emp-1",
-      "last_conversation_id": "59ed7932-06cd-43d3-9a95-3f1153592233",
-      "preview_url": "",
-      "launch_status": ""
-    }
-  ],
+  "projects": [],
   "contracts": [
     {
       "id": "c-web-coffee",

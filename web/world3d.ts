@@ -1,7 +1,97 @@
 import * as THREE from "./vendor/three.module.min.js";
+import type {
+  CameraMode,
+  CompanyState,
+  DeskDef,
+  FiredNotice,
+  InteractTarget,
+  InteractTargetType,
+  OfficeCallbacks,
+} from "./types.js";
+
+interface RoomBounds {
+  id: string;
+  label: string;
+  x0: number;
+  x1: number;
+  z0: number;
+  z1: number;
+  color: number;
+  doorX: number;
+  doorZ: number;
+}
+
+interface Hotspot {
+  id: string;
+  type: InteractTargetType;
+  label: string;
+  x: number;
+  z: number;
+  y: number;
+  radius: number;
+}
+
+interface AabbCollider {
+  x0: number;
+  x1: number;
+  z0: number;
+  z1: number;
+}
+
+interface PersonRig {
+  leftLeg: THREE.Mesh;
+  rightLeg: THREE.Mesh;
+  leftArm: THREE.Mesh;
+  rightArm: THREE.Mesh;
+  head: THREE.Mesh;
+  torso: THREE.Mesh;
+}
+
+type PersonGroup = THREE.Group & { userData: PersonRig };
+
+interface DeskNode {
+  group: THREE.Group;
+  chair: THREE.Group;
+  ring: THREE.Mesh;
+  monitorMat: THREE.MeshBasicMaterial;
+  screenStatus: string;
+  empMesh: PersonGroup | null;
+  empId: string | null;
+  empStatus: string;
+  labelEl: HTMLDivElement;
+  def: DeskDef;
+  collider: AabbCollider;
+}
+
+interface RoomSignEntry {
+  el: HTMLDivElement;
+  pos: THREE.Vector3;
+}
+
+interface BlinkingLed {
+  mat: THREE.MeshBasicMaterial;
+  phase: number;
+  base: number;
+}
+
+interface WalkoutActor {
+  mesh: PersonGroup;
+  labelEl: HTMLDivElement;
+  waypoints: THREE.Vector3[];
+  wpIndex: number;
+  speed: number;
+  phase: number;
+}
+
+interface ScreenPoint {
+  x: number;
+  y: number;
+}
+
+type BoardKind = "kanban" | "dark" | "arcade" | "wireframe";
 
 // Room layout matching src/hr.blood exact coordinates.
-const ROOM_BOUNDS = [
+const ROOM_BOUNDS: RoomBounds[] = [
   { id: "ceo", label: "Gabinet Szefa & PM", x0: -18, x1: -6, z0: -13, z1: -3, color: 0xeab308, doorX: -12, doorZ: -3 },
   { id: "web", label: "Web Dev Studio", x0: -6, x1: 6, z0: -13, z1: -3, color: 0x06b6d4, doorX: 0, doorZ: -3 },
   { id: "web-games", label: "Web & WebGL Arcade", x0: 6, x1: 18, z0: -13, z1: -3, color: 0xec4899, doorX: 12, doorZ: -3 },
@@ -10,17 +100,18 @@ const ROOM_BOUNDS = [
   { id: "lounge", label: "Lounge & Showroom", x0: 6, x1: 18, z0: 3, z1: 13, color: 0xf97316, doorX: 12, doorZ: 3 },
 ];
 
-const HOTSPOTS = [
+const HOTSPOTS: Hotspot[] = [
   { id: "boss-laptop", type: "laptop", label: "Laptop Szefa (Biurka, Projekty, Kadry)", x: -12, z: -10.8, y: 1.15, radius: 3.2 },
   { id: "showroom-arcade", type: "showroom", label: "Showroom & Automaty Gier", x: 13.4, z: 10.6, y: 1.4, radius: 3.5 },
   { id: "coffee-bar", type: "coffee", label: "Ekspres do kawy — wypij podwójne espresso", x: 8.0, z: 11.2, y: 1.2, radius: 2.8 },
+  { id: "exit-door", type: "exit", label: "Wyjście z biura (Wyłącz serwis)", x: 17.6, z: 0.0, y: 1.4, radius: 3.0 },
 ];
 
-function makeFloorTexture(hexColor) {
+function makeFloorTexture(hexColor: string): THREE.CanvasTexture {
   const c = document.createElement("canvas");
   c.width = 256;
   c.height = 256;
-  const ctx = c.getContext("2d");
+  const ctx = c.getContext("2d")!;
   ctx.fillStyle = "#1c2436";
   ctx.fillRect(0, 0, 256, 256);
   ctx.strokeStyle = "rgba(255,255,255,0.065)";
@@ -39,11 +130,11 @@ function makeFloorTexture(hexColor) {
   return tex;
 }
 
-function makeCorridorTexture() {
+function makeCorridorTexture(): THREE.CanvasTexture {
   const c = document.createElement("canvas");
   c.width = 256;
   c.height = 256;
-  const ctx = c.getContext("2d");
+  const ctx = c.getContext("2d")!;
   ctx.fillStyle = "#151c2b";
   ctx.fillRect(0, 0, 256, 256);
   ctx.strokeStyle = "rgba(148,163,184,0.08)";
@@ -58,11 +149,11 @@ function makeCorridorTexture() {
   return tex;
 }
 
-function makeScreenTexture(active, colorHex, text) {
+function makeScreenTexture(active: boolean, colorHex: string, text: string): THREE.CanvasTexture {
   const c = document.createElement("canvas");
   c.width = 128;
   c.height = 80;
-  const ctx = c.getContext("2d");
+  const ctx = c.getContext("2d")!;
   ctx.fillStyle = active ? "#061421" : "#0f172a";
   ctx.fillRect(0, 0, 128, 80);
   if (active) {
@@ -86,11 +177,11 @@ function makeScreenTexture(active, colorHex, text) {
   return new THREE.CanvasTexture(c);
 }
 
-function makeBoardTexture(title, accentHex, kind) {
+function makeBoardTexture(title: string, accentHex: string, kind: BoardKind): THREE.CanvasTexture {
   const c = document.createElement("canvas");
   c.width = 320;
   c.height = 180;
-  const ctx = c.getContext("2d");
+  const ctx = c.getContext("2d")!;
   ctx.fillStyle = kind === "dark" ? "#0b1322" : "#f1f5f9";
   ctx.fillRect(0, 0, 320, 180);
   ctx.fillStyle = accentHex;
@@ -158,15 +249,21 @@ function makeBoardTexture(title, accentHex, kind) {
   return new THREE.CanvasTexture(c);
 }
 
-function hexToInt(str, fallback = 0x3b82f6) {
+function hexToInt(str: string | undefined, fallback = 0x3b82f6): number {
   if (!str || typeof str !== "string") return fallback;
   const clean = str.replace("#", "");
   const n = parseInt(clean, 16);
   return Number.isFinite(n) ? n : fallback;
 }
 
-function buildPersonMesh({ skinColor = "#f0c4a0", shirtColor = "#3b82f6", isBoss = false }) {
-  const group = new THREE.Group();
+interface PersonOptions {
+  skinColor?: string;
+  shirtColor?: string;
+  isBoss?: boolean;
+}
+
+function buildPersonMesh({ skinColor = "#f0c4a0", shirtColor = "#3b82f6", isBoss = false }: PersonOptions): PersonGroup {
+  const group = new THREE.Group() as PersonGroup;
 
   const pantsMat = new THREE.MeshStandardMaterial({ color: isBoss ? 0x111827 : 0x1e293b, roughness: 0.8 });
   const shirtMat = new THREE.MeshStandardMaterial({ color: hexToInt(shirtColor), roughness: 0.65 });
@@ -219,7 +316,46 @@ function buildPersonMesh({ skinColor = "#f0c4a0", shirtColor = "#3b82f6", isBoss
 }
 
 export class OfficeWorld3D {
-  constructor(container, labelsLayer, callbacks) {
+  container: HTMLElement;
+  labelsLayer: HTMLElement;
+  callbacks: OfficeCallbacks;
+
+  scene: THREE.Scene;
+  camera: THREE.PerspectiveCamera;
+  renderer: THREE.WebGLRenderer;
+  raycaster: THREE.Raycaster;
+  pointer: THREE.Vector2;
+
+  cameraMode: CameraMode;
+  cameraYaw: number;
+  cameraPitch: number;
+  isDragging: boolean;
+  dragMoved = false;
+  lastMouseX: number;
+  lastMouseY: number;
+  walkBobPhase: number;
+  espressoBoostUntil: number;
+
+  keys: Set<string>;
+  bossPos: THREE.Vector3;
+  bossFacing: number;
+  bossWalkTarget: THREE.Vector3 | null;
+  bossMesh: PersonGroup;
+
+  state: CompanyState | null;
+  deskNodes: Map<string, DeskNode>;
+  roomSignEls: RoomSignEntry[];
+  walkouts: WalkoutActor[];
+  seenFiredIds: Set<string>;
+  colliders: AabbCollider[];
+  blinkingLeds: BlinkingLed[];
+  floorMesh: THREE.Mesh | null;
+  activeTalkEmpId: string | null;
+  nearbyTarget: InteractTarget | null;
+  clock: THREE.Clock;
+  elapsed: number;
+
+  constructor(container: HTMLElement, labelsLayer: HTMLElement, callbacks: OfficeCallbacks) {
     this.container = container;
     this.labelsLayer = labelsLayer;
     this.callbacks = callbacks;
@@ -278,7 +414,7 @@ export class OfficeWorld3D {
     requestAnimationFrame(() => this.animate());
   }
 
-  setupLights() {
+  setupLights(): void {
     const hemi = new THREE.HemisphereLight(0xe2e8f0, 0x1e293b, 0.92);
     this.scene.add(hemi);
 
@@ -307,7 +443,7 @@ export class OfficeWorld3D {
     }
   }
 
-  addWall(x, z, w, d, h = 3.6, isGlass = false, color = 0x1e2638) {
+  addWall(x: number, z: number, w: number, d: number, h = 3.6, isGlass = false, color = 0x1e2638): void {
     const mat = isGlass
       ? new THREE.MeshPhysicalMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.2, roughness: 0.1, metalness: 0.1 })
       : new THREE.MeshStandardMaterial({ color, roughness: 0.85 });
@@ -319,7 +455,7 @@ export class OfficeWorld3D {
     this.colliders.push({ x0: x - w / 2 - 0.36, x1: x + w / 2 + 0.36, z0: z - d / 2 - 0.36, z1: z + d / 2 + 0.36 });
   }
 
-  buildOfficeGeometry() {
+  buildOfficeGeometry(): void {
     const floor = new THREE.Mesh(
       new THREE.PlaneGeometry(38, 28),
       new THREE.MeshStandardMaterial({ map: makeCorridorTexture(), roughness: 0.9 })
@@ -422,7 +558,7 @@ export class OfficeWorld3D {
     }
   }
 
-  addPottedPlant(x, z, scale = 1.0) {
+  addPottedPlant(x: number, z: number, scale = 1.0): void {
     const g = new THREE.Group();
     const pot = new THREE.Mesh(
       new THREE.CylinderGeometry(0.28 * scale, 0.22 * scale, 0.44 * scale, 12),
@@ -452,7 +588,7 @@ export class OfficeWorld3D {
     this.colliders.push({ x0: x - 0.35 * scale, x1: x + 0.35 * scale, z0: z - 0.35 * scale, z1: z + 0.35 * scale });
   }
 
-  addBookshelf(x, z, rotY = 0) {
+  addBookshelf(x: number, z: number, rotY = 0): void {
     const g = new THREE.Group();
     const woodMat = new THREE.MeshStandardMaterial({ color: 0x3b2818, roughness: 0.75 });
     const frame = new THREE.Mesh(new THREE.BoxGeometry(2.1, 2.2, 0.44), woodMat);
@@ -481,7 +617,7 @@ export class OfficeWorld3D {
     this.colliders.push({ x0: x - hw, x1: x + hw, z0: z - hd, z1: z + hd });
   }
 
-  addWhiteboard(x, y, z, rotY, title, accentHex, kind = "wireframe") {
+  addWhiteboard(x: number, y: number, z: number, rotY: number, title: string, accentHex: string, kind: BoardKind = "wireframe"): void {
     const g = new THREE.Group();
     const frame = new THREE.Mesh(
       new THREE.BoxGeometry(2.8, 1.55, 0.08),
@@ -498,7 +634,7 @@ export class OfficeWorld3D {
     this.scene.add(g);
   }
 
-  addRug(x, z, w, d, colorHex) {
+  addRug(x: number, z: number, w: number, d: number, colorHex: number): void {
     const rug = new THREE.Mesh(
       new THREE.PlaneGeometry(w, d),
       new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.96 })
@@ -509,7 +645,7 @@ export class OfficeWorld3D {
     this.scene.add(rug);
   }
 
-  furnishOffice() {
+  furnishOffice(): void {
     // 1. Corridor furnishings: plants, water cooler, benches, HQ sign
     this.addPottedPlant(-17.1, -2.1, 1.05);
     this.addPottedPlant(-17.1, 2.1, 1.05);
@@ -547,7 +683,7 @@ export class OfficeWorld3D {
     this.addWhiteboard(-17.74, 1.85, 0, Math.PI / 2, "AGENTS COMPANY 3D • HQ", "#eab308", "kanban");
 
     // Company logo above the welcome board (white version on dark wall)
-    new THREE.TextureLoader().load("/ui/assets/logo-white.png", (tex) => {
+    new THREE.TextureLoader().load("/ui/assets/logo-white.png", (tex: THREE.Texture) => {
       tex.colorSpace = THREE.SRGBColorSpace;
       const logo = new THREE.Mesh(
         new THREE.PlaneGeometry(0.9, 0.9),
@@ -626,11 +762,12 @@ export class OfficeWorld3D {
       rack.castShadow = true;
       this.scene.add(rack);
       for (let i = 0; i < 6; i++) {
-        const mat = new THREE.MeshBasicMaterial({ color: (i + rIdx) % 2 === 0 ? 0x10b981 : 0x38bdf8 });
+        const baseColor = (i + rIdx) % 2 === 0 ? 0x10b981 : 0x38bdf8;
+        const mat = new THREE.MeshBasicMaterial({ color: baseColor });
         const led = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.07, 0.05), mat);
         led.position.set(rx, 0.55 + i * 0.36, 11.35);
         this.scene.add(led);
-        this.blinkingLeds.push({ mat, phase: i * 1.1 + rIdx * 2.0, base: (i + rIdx) % 2 === 0 ? 0x10b981 : 0x38bdf8 });
+        this.blinkingLeds.push({ mat, phase: i * 1.1 + rIdx * 2.0, base: baseColor });
       }
     }
     this.colliders.push({ x0: -17.3, x1: -14.3, z0: 11.1, z1: 12.7 });
@@ -708,8 +845,9 @@ export class OfficeWorld3D {
     this.addWhiteboard(17.74, 1.95, 7.6, -Math.PI / 2, "SHOWROOM • PLAYTEST LOUNGE", "#f97316", "arcade");
   }
 
-  ensureDeskNode(def) {
-    if (this.deskNodes.has(def.id)) return this.deskNodes.get(def.id);
+  ensureDeskNode(def: DeskDef): DeskNode {
+    const existing = this.deskNodes.get(def.id);
+    if (existing) return existing;
 
     const group = new THREE.Group();
     group.position.set(def.x, 0, def.z);
@@ -726,7 +864,8 @@ export class OfficeWorld3D {
     group.add(top);
 
     const legMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.5, roughness: 0.5 });
-    for (const [lx, lz] of [[-1.02, 0.38], [1.02, 0.38], [-1.02, 1.24], [1.02, 1.24]]) {
+    const legCoords: [number, number][] = [[-1.02, 0.38], [1.02, 0.38], [-1.02, 1.24], [1.02, 1.24]];
+    for (const [lx, lz] of legCoords) {
       const leg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.74, 0.08), legMat);
       leg.position.set(lx, 0.37, lz);
       group.add(leg);
@@ -793,7 +932,7 @@ export class OfficeWorld3D {
     const tz = def.z + Math.cos(def.facing_y) * 0.82;
     const hw = Math.abs(Math.cos(def.facing_y)) * 1.12 + Math.abs(Math.sin(def.facing_y)) * 0.56;
     const hd = Math.abs(Math.sin(def.facing_y)) * 1.12 + Math.abs(Math.cos(def.facing_y)) * 0.56;
-    const collider = { x0: tx - hw, x1: tx + hw, z0: tz - hd, z1: tz + hd };
+    const collider: AabbCollider = { x0: tx - hw, x1: tx + hw, z0: tz - hd, z1: tz + hd };
 
     const labelEl = document.createElement("div");
     labelEl.className = "world-label";
@@ -806,7 +945,7 @@ export class OfficeWorld3D {
     });
     this.labelsLayer.appendChild(labelEl);
 
-    const node = {
+    const node: DeskNode = {
       group,
       chair,
       ring,
@@ -823,7 +962,7 @@ export class OfficeWorld3D {
     return node;
   }
 
-  shortModelBadge(modelId) {
+  shortModelBadge(modelId: string): string {
     if (!modelId) return "";
     if (modelId.includes("orchestrator")) return "ORCH";
     const m = modelId.match(/(neon|carbon|helium|hydrogen)-?(low|medium|high|xhigh)?/i);
@@ -833,12 +972,11 @@ export class OfficeWorld3D {
     return eff ? `${fam} ${eff}` : fam;
   }
 
-  syncState(state) {
+  syncState(state: CompanyState | null): void {
     this.state = state;
     if (!state) return;
 
     const incomingDeskIds = new Set((state.desks || []).map((d) => d.id));
-    // Remove desks that were deleted by the Boss
     for (const [deskId, node] of this.deskNodes.entries()) {
       if (!incomingDeskIds.has(deskId)) {
         this.scene.remove(node.group);
@@ -848,10 +986,7 @@ export class OfficeWorld3D {
       }
     }
 
-    const byDesk = new Map();
-    for (const emp of state.employees || []) {
-      byDesk.set(emp.desk_id, emp);
-    }
+    const byDesk = new Map(state.employees.map((emp) => [emp.desk_id, emp]));
 
     for (const desk of state.desks || []) {
       const node = this.ensureDeskNode(desk);
@@ -879,7 +1014,7 @@ export class OfficeWorld3D {
         const bubbleText = emp.status_text || (active ? "Pracuje…" : "Gotowy!");
         const badge = this.shortModelBadge(emp.model_id);
         node.labelEl.innerHTML = `
-          <div class="world-bubble status-${emp.status}">${this.escape(bubbleText)}</div>
+          <div class="world-bubble status-${this.escape(emp.status)}">${this.escape(bubbleText)}</div>
           <div class="world-tag">${this.escape(emp.name)} <span class="m-badge">${this.escape(badge)}</span></div>
         `;
       } else {
@@ -909,7 +1044,7 @@ export class OfficeWorld3D {
     }
   }
 
-  spawnFiredWalkout(notice) {
+  spawnFiredWalkout(notice: FiredNotice): void {
     const deskNode = this.deskNodes.get(notice.desk_id);
     const startX = deskNode ? deskNode.def.x : 0;
     const startZ = deskNode ? deskNode.def.z : 0;
@@ -947,23 +1082,24 @@ export class OfficeWorld3D {
     this.walkouts.push({ mesh, labelEl, waypoints, wpIndex: 0, speed: 3.1, phase: 0 });
   }
 
-  escape(s) {
-    return String(s || "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[ch]));
+  escape(s: string): string {
+    const map: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" };
+    return String(s || "").replace(/[&<>"']/g, (ch) => map[ch] || ch);
   }
 
-  releasePointer() {
+  releasePointer(): void {
     if (document.pointerLockElement) {
       document.exitPointerLock?.();
     }
   }
 
-  setActiveTalkEmployee(empId) {
+  setActiveTalkEmployee(empId: string | null): void {
     this.activeTalkEmpId = empId;
     if (empId) this.releasePointer();
   }
 
-  toggleCameraMode() {
-    const order = ["fpp", "tpp", "top"];
+  toggleCameraMode(): CameraMode {
+    const order: CameraMode[] = ["fpp", "tpp", "top"];
     const next = order[(order.indexOf(this.cameraMode) + 1) % order.length];
     this.cameraMode = next;
     this.bossMesh.visible = next !== "fpp";
@@ -978,7 +1114,7 @@ export class OfficeWorld3D {
     return this.cameraMode;
   }
 
-  teleportBossToRoom(roomId) {
+  teleportBossToRoom(roomId: string): void {
     const r = ROOM_BOUNDS.find((x) => x.id === roomId);
     if (!r) return;
     this.bossWalkTarget = null;
@@ -987,11 +1123,11 @@ export class OfficeWorld3D {
     this.cameraPitch = -0.05;
   }
 
-  drinkEspresso() {
+  drinkEspresso(): void {
     this.espressoBoostUntil = this.elapsed + 15;
   }
 
-  canStandAt(x, z) {
+  canStandAt(x: number, z: number): boolean {
     if (x < -17.3 || x > 17.3 || z < -12.3 || z > 12.3) return false;
     for (const c of this.colliders) {
       if (x > c.x0 && x < c.x1 && z > c.z0 && z < c.z1) return false;
@@ -1003,12 +1139,12 @@ export class OfficeWorld3D {
     return true;
   }
 
-  isTypingFocus() {
+  isTypingFocus(): boolean {
     const tag = document.activeElement?.tagName;
     return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
   }
 
-  setupEvents() {
+  setupEvents(): void {
     window.addEventListener("resize", () => {
       this.camera.aspect = window.innerWidth / window.innerHeight;
       this.camera.updateProjectionMatrix();
@@ -1020,7 +1156,7 @@ export class OfficeWorld3D {
       this.callbacks.onPointerLockChanged?.(locked);
     });
 
-    window.addEventListener("keydown", (e) => {
+    window.addEventListener("keydown", (e: KeyboardEvent) => {
       if (this.isTypingFocus()) return;
       const code = e.code;
       this.keys.add(code);
@@ -1035,11 +1171,11 @@ export class OfficeWorld3D {
       }
     });
 
-    window.addEventListener("keyup", (e) => {
+    window.addEventListener("keyup", (e: KeyboardEvent) => {
       this.keys.delete(e.code);
     });
 
-    this.renderer.domElement.addEventListener("mousedown", (e) => {
+    this.renderer.domElement.addEventListener("mousedown", (e: MouseEvent) => {
       if (e.button !== 0) return;
       if (this.callbacks.isUiModalOpen?.()) return;
 
@@ -1050,7 +1186,6 @@ export class OfficeWorld3D {
           }
           return;
         }
-        // Request FPP mouse-look lock on click (and still support drag look as fallback)
         this.renderer.domElement.requestPointerLock?.();
       }
 
@@ -1060,7 +1195,7 @@ export class OfficeWorld3D {
       this.dragMoved = false;
     });
 
-    window.addEventListener("mousemove", (e) => {
+    window.addEventListener("mousemove", (e: MouseEvent) => {
       if (document.pointerLockElement === this.renderer.domElement && this.cameraMode === "fpp") {
         this.cameraYaw -= (e.movementX || 0) * 0.0024;
         this.cameraPitch = Math.max(-1.1, Math.min(1.1, this.cameraPitch - (e.movementY || 0) * 0.0022));
@@ -1078,7 +1213,7 @@ export class OfficeWorld3D {
       }
     });
 
-    window.addEventListener("mouseup", (e) => {
+    window.addEventListener("mouseup", (e: MouseEvent) => {
       const wasClick = this.isDragging && !this.dragMoved && e.target === this.renderer.domElement;
       this.isDragging = false;
       if (wasClick && this.floorMesh && this.cameraMode === "top") {
@@ -1094,16 +1229,17 @@ export class OfficeWorld3D {
     });
   }
 
-  triggerTarget(t) {
+  triggerTarget(t: InteractTarget): void {
     this.releasePointer();
     if (t.type === "employee") this.callbacks.onInteractEmployee(t.id);
     else if (t.type === "vacant") this.callbacks.onInteractVacantDesk(t.id);
     else if (t.type === "laptop") this.callbacks.onOpenLaptop();
     else if (t.type === "showroom") this.callbacks.onOpenShowroom();
     else if (t.type === "coffee") this.callbacks.onDrinkCoffee?.();
+    else if (t.type === "exit") this.callbacks.onExitOffice?.();
   }
 
-  projectToScreen(pos) {
+  projectToScreen(pos: THREE.Vector3): ScreenPoint | null {
     const v = pos.clone().project(this.camera);
     if (v.z > 1) return null;
     return {
@@ -1112,7 +1248,7 @@ export class OfficeWorld3D {
     };
   }
 
-  updateBoss(dt) {
+  updateBoss(dt: number): void {
     let moveX = 0;
     let moveZ = 0;
     if (!this.isTypingFocus() && !this.callbacks.isUiModalOpen?.()) {
@@ -1183,7 +1319,7 @@ export class OfficeWorld3D {
     }
   }
 
-  updateCamera() {
+  updateCamera(): void {
     if (this.cameraMode === "fpp") {
       const bob = Math.sin(this.walkBobPhase) * 0.032 * (this.keys.size > 0 ? 1 : 0);
       const eyeY = 1.7 + bob;
@@ -1210,14 +1346,13 @@ export class OfficeWorld3D {
     }
   }
 
-  scoreInteractionCandidate(tx, tz) {
+  scoreInteractionCandidate(tx: number, tz: number): number {
     const dx = tx - this.bossPos.x;
     const dz = tz - this.bossPos.z;
     const dist = Math.hypot(dx, dz);
     if (this.cameraMode !== "fpp") return dist < 3.3 ? dist : Infinity;
     if (dist > 4.2) return Infinity;
     if (dist < 1.3) return dist * 0.5;
-    // Forward unit vector in XZ plane: (-sin(yaw), -cos(yaw))
     const fx = -Math.sin(this.cameraYaw);
     const fz = -Math.cos(this.cameraYaw);
     const dot = (dx / dist) * fx + (dz / dist) * fz;
@@ -1225,14 +1360,14 @@ export class OfficeWorld3D {
     return dist * (1.35 - dot * 0.65);
   }
 
-  updateEmployeesAndLabels(dt) {
+  updateEmployeesAndLabels(dt: number): void {
     // Blink server LEDs in Native Game Engine Studio
     for (const l of this.blinkingLeds) {
       const on = Math.sin(this.elapsed * 5.5 + l.phase) > -0.2;
       l.mat.color.setHex(on ? l.base : 0x0f172a);
     }
 
-    let bestTarget = null;
+    let bestTarget: InteractTarget | null = null;
     let bestScore = Infinity;
 
     for (const node of this.deskNodes.values()) {
@@ -1335,7 +1470,7 @@ export class OfficeWorld3D {
     }
   }
 
-  animate() {
+  animate(): void {
     requestAnimationFrame(() => this.animate());
     const dt = Math.min(this.clock.getDelta(), 0.05);
     this.elapsed += dt;
