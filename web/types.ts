@@ -66,6 +66,9 @@ export interface Employee {
   total_input_tokens: number;
   total_output_tokens: number;
   tasks_completed: number;
+  team_role?: string;
+  team_lead_id?: string;
+  team_lead_conv_id?: string;
   chat: ChatTurn[];
 }
 

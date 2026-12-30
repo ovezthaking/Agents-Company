@@ -9,6 +9,21 @@ pub struct TranscriptSnapshot {
     pub last_tool: str
     pub last_reply: str
     pub last_type: str
+    pub matched_emp_id: str
+}
+
+priv fn extract_emp_id_marker(text: str) -> str {
+    let tag = "[EMP_ID:"
+    let pos = (try text.find(tag)).ok() ?? std.u64.MAX
+    if pos == std.u64.MAX {
+        return ""
+    }
+    let start = pos + tag.len()
+    let end = (try text.find_from("]", start)).ok() ?? std.u64.MAX
+    if end == std.u64.MAX || end <= start {
+        return ""
+    }
+    text[start..end].trim().clone()
 }
 
 /// Parses transcript.jsonl content string (pure, testable without disk).
@@ -20,6 +35,7 @@ pub fn parse_transcript_jsonl(raw: str) -> TranscriptSnapshot {
         last_tool: "",
         last_reply: "",
         last_type: "",
+        matched_emp_id: "",
     }
     let lines = raw.lines()
     for line in lines {
@@ -35,6 +51,16 @@ pub fn parse_transcript_jsonl(raw: str) -> TranscriptSnapshot {
         }
         snap.last_type = kind.clone()
         snap.step_count += 1
+        if snap.matched_emp_id.is_empty() && (kind == "SYSTEM_MESSAGE" || kind == "USER_INPUT") {
+            if (try c.opt_str("content")).ok() is .Some(opt_msg) {
+                if opt_msg is .Some(msg_text) {
+                    let found_id = extract_emp_id_marker(msg_text)
+                    if !found_id.is_empty() {
+                        snap.matched_emp_id = found_id
+                    }
+                }
+            }
+        }
         if (try c.opt_u64("input_tokens")).ok() is .Some(opt_in) {
             if opt_in is .Some(v) {
                 snap.input_tokens += v
@@ -84,6 +110,7 @@ pub fn read_transcript_snapshot(brain_dir: str, conv_id: str) -> TranscriptSnaps
             last_tool: "",
             last_reply: "",
             last_type: "",
+            matched_emp_id: "",
         }
     }
     let path = "$brain_dir/$conv_id/.system_generated/logs/transcript.jsonl"
@@ -97,6 +124,7 @@ pub fn read_transcript_snapshot(brain_dir: str, conv_id: str) -> TranscriptSnaps
             last_tool: "",
             last_reply: "",
             last_type: "",
+            matched_emp_id: "",
         },
     }
     parse_transcript_jsonl(raw)
@@ -111,6 +139,8 @@ pub fn map_activity_status(run_state: str, snap: TranscriptSnapshot) -> (str, st
             "run_command" => ("terminal", "Kompiluje i testuje..."),
             "search_web" => ("research", "Sprawdza dokumentację..."),
             "read_file" => ("research", "Czyta kod projektu..."),
+            "define_subagent" | "invoke_subagent" => ("thinking", "Deleguje zadania zespołowi..."),
+            "send_message" => ("thinking", "Koordynuje z zespołem..."),
             _ => ("thinking", "Planuje rozwiązanie..."),
         }
     } else if run_state == "RUN_STATE_CANCELLING" {

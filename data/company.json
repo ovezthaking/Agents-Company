@@ -2,7 +2,7 @@
   "company_name": "Agents Company 3D",
   "reputation": 130,
   "next_emp_seq": 6,
-  "next_desk_seq": 12,
+  "next_desk_seq": 16,
   "antigravity_connected": true,
   "antigravity_project_id": "9911ff8a-f283-4014-8086-b49cec0d29a4",
   "rooms": [
@@ -153,6 +153,9 @@
       "total_input_tokens": 37883,
       "total_output_tokens": 26141,
       "tasks_completed": 1,
+      "team_role": "",
+      "team_lead_id": "",
+      "team_lead_conv_id": "",
       "chat": [
         {
           "sender": "employee",
@@ -198,6 +201,9 @@
       "total_input_tokens": 0,
       "total_output_tokens": 0,
       "tasks_completed": 0,
+      "team_role": "",
+      "team_lead_id": "",
+      "team_lead_conv_id": "",
       "chat": [
         {
           "sender": "employee",
@@ -229,6 +235,9 @@
       "total_input_tokens": 0,
       "total_output_tokens": 0,
       "tasks_completed": 0,
+      "team_role": "",
+      "team_lead_id": "",
+      "team_lead_conv_id": "",
       "chat": [
         {
           "sender": "employee",
@@ -260,6 +269,9 @@
       "total_input_tokens": 0,
       "total_output_tokens": 0,
       "tasks_completed": 0,
+      "team_role": "",
+      "team_lead_id": "",
+      "team_lead_conv_id": "",
       "chat": [
         {
           "sender": "employee",
@@ -291,6 +303,9 @@
       "total_input_tokens": 0,
       "total_output_tokens": 0,
       "tasks_completed": 1,
+      "team_role": "",
+      "team_lead_id": "",
+      "team_lead_conv_id": "",
       "chat": [
         {
           "sender": "employee",

@@ -101,3 +101,37 @@ pub fn build_qa_prompt(
     out.push("- Na koniec napisz po polsku krótki raport dla Szefa (2–5 zdań): co znalazłeś, co naprawiłeś i czy projekt jest gotowy.\n")
     out
 }
+
+/// Builds a Team Lead prompt that orchestrates real Antigravity subagents matching the room's teammates.
+pub fn build_team_lead_prompt(
+    lead: Employee,
+    teammates: Vec<Employee>,
+    workspace_root: str,
+    project_dir: str,
+    category: str,
+    project_title: str,
+    native_stack: str,
+    boss_message: str,
+    is_new_project: bool,
+) -> str {
+    let base = build_employee_prompt(lead, workspace_root, project_dir, category, project_title, native_stack, boss_message, is_new_project)
+    let out = base
+    out.push("\n## Tryb Zespołowy: Team Lead + Prawdziwi Subagenci Antigravity\n")
+    out.push("Jesteś **Team Leadem** w pokoju `${lead.room_id}`. Masz do dyspozycji zespół współpracowników siedzących przy sąsiednich biurkach:\n")
+    for tm in teammates {
+        let model_arg = subagent_model_name(tm.model_id)
+        out.push("- **${tm.name}** (${tm.title}) | tag: `[EMP_ID:${tm.id}]` | model subagenta: `$model_arg` | styl: ${tm.personality}\n")
+    }
+    out.push("\n### Jak masz zorganizować współpracę\n")
+    out.push("1. Zaplanuj krótką architekturę oraz **rozłączny podział własności plików** (żadnych nakładających się edycji tych samych plików przez dwóch subagentów).\n")
+    out.push("2. Wywołaj `define_subagent` raz, aby utworzyć typ pracownika z dostępem do zapisu i komend:\n")
+    out.push("   - `Name: \"studio_worker\"`, `EnableWriteTools: true`, opis i prompt systemowy skupiony na pracy wyłącznie w `$project_dir` i raportowaniu po polsku.\n")
+    out.push("3. Wywołaj `invoke_subagent` **równolegle** dla każdego przydzielonego współpracownika z listy powyżej:\n")
+    out.push("   - `TypeName: \"studio_worker\"`\n")
+    out.push("   - `Role`: imię i stanowisko (np. `\"Kuba - WebGL Dev\"`)\n")
+    out.push("   - `Model`: dokładna wartość `model subagenta` z listy powyżej\n")
+    out.push("   - `Prompt`: **OBOWIĄZKOWO zacznij pierwszą linię od dokładnego tagu `[EMP_ID:<id>]`** (np. `[EMP_ID:emp-6]`), aby system biura 3D przypiął subagenta do właściwego biurka. Następnie podaj dokładną listę plików, za które odpowiada, kontrakty interfejsów oraz kroki weryfikacji.\n")
+    out.push("4. Kiedy subagenci wrócą z wynikami, przejrzyj kod. Jeśli coś nie pasuje lub nie kompiluje się, **odpisz konkretnemu subagentowi przez `send_message`** (używając jego `conversationId`), aby poprawił to w swojej aktywnej sesji.\n")
+    out.push("5. Na koniec zintegruj całość, sprawdź działanie/kompilację (dla `native-games` obowiązkowo wykonywalny `$project_dir/run.sh`, dla `web`/`web-games` `$project_dir/index.html`) i napisz Szefowi krótki raport po polsku, kto co zrobił w zespole.\n")
+    out
+}

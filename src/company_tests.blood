@@ -10,6 +10,14 @@ test "model catalog exposes Neon, Carbon, Helium, Hydrogen and Orchestrator" {
     assert is_valid_model("gemini-helium-high")
     assert is_valid_model("gemini-4-hydrogen-high")
     assert !is_valid_model("nonexistent-model-xyz")
+    assert subagent_model_name("gemini-pro-orchestrator") == "Orchestrator (Neon)"
+    assert subagent_model_name("gemini-4-neon-xhigh") == "Gemini Neon (XHigh)"
+    assert subagent_model_name("gemini-4-neon-high") == "Gemini Neon (High)"
+    assert subagent_model_name("gemini-4-carbon-medium") == "Gemini Carbon (Medium)"
+    assert subagent_model_name("gemini-helium-high") == "Gemini Helium (High)"
+    assert subagent_model_name("gemini-4-hydrogen-low") == "Gemini Hydrogen (Low)"
+    assert model_lead_rank("gemini-pro-orchestrator") > model_lead_rank("gemini-4-neon-xhigh")
+    assert model_lead_rank("gemini-4-neon-high") > model_lead_rank("gemini-4-carbon-high")
 }
 
 test "HR lifecycle: default office, hire, reject occupied, switch model, fire" {
@@ -92,6 +100,17 @@ test "transcript parser extracts tool calls, tokens and Polish final reply" {
     assert snap.last_reply.contains("Szefie, gotowe!")
     let (st, _txt) = map_activity_status("RUN_STATE_RUNNING", snap)
     assert st == "coding"
+
+    let child_sample = """
+        {"type":"SYSTEM_MESSAGE","step_index":0,"content":"[Message] content=[EMP_ID:emp-6] Zbuduj moduł audio w audio.py"}
+        {"type":"PLANNER_RESPONSE","step_index":1,"input_tokens":50,"output_tokens":20,"tool_calls":[{"name":"invoke_subagent"}]}
+        """
+    let child_snap = parse_transcript_jsonl(child_sample)
+    assert child_snap.matched_emp_id == "emp-6"
+    assert child_snap.last_tool == "invoke_subagent"
+    let (deleg_st, deleg_txt) = map_activity_status("RUN_STATE_RUNNING", child_snap)
+    assert deleg_st == "thinking"
+    assert deleg_txt.contains("zespołowi")
 }
 
 test "HTTP API end-to-end with MemFs and stubbed ConversationService" {
@@ -115,7 +134,7 @@ test "HTTP API end-to-end with MemFs and stubbed ConversationService" {
             ls_address: "127.0.0.1:9999",
             csrf_token: "test-token",
             project_id: "proj-1",
-            brain_dir: "/tmp/nonexistent-brain",
+            brain_dir: "/tmp/test-brain",
         }
         let rt = init_runtime("/workspace", agy)
         let shared = std.sync.Shared.new_mutex(move rt)
@@ -174,6 +193,60 @@ test "HTTP API end-to-end with MemFs and stubbed ConversationService" {
             assert r_add_desk.status == 200
             let st_after_desk = http.call_req(http.TestReq.get("/api/state")).json<CompanyState>()?
             assert st_after_desk.desks.len() == 11
+
+            // Team collaboration E2E: hire 2nd employee in native-games, dispatch team-task, sync spawned subagent!
+            let tm_hire = http.call_req(http.TestReq.post("/api/employees/hire").json<HireRequest>(HireRequest {
+                name: "Kacper",
+                title: "Audio & Shaders",
+                desk_id: "desk-ngame-2",
+                model_id: "gemini-helium-high",
+            })).json<ApiOk>()?
+            assert tm_hire.ok
+
+            http.ClientStubCtrl.clear_routes()
+            http.ClientStubCtrl.on_post(
+                "/product.v1.ConversationService/CreateConversation",
+                200,
+                "{\"conversation\":{\"id\":\"conv-lead-1\"}}",
+            )
+            http.ClientStubCtrl.on_post(
+                "/product.v1.ConversationService/GetConversation",
+                200,
+                "{\"state\":{\"runState\":\"RUN_STATE_RUNNING\",\"summary\":\"W trakcie\"}}",
+            )
+            http.ClientStubCtrl.on_post(
+                "/product.v1.ConversationService/ListConversations",
+                200,
+                "{\"conversations\":[{\"id\":\"conv-sub-1\",\"state\":{\"runState\":\"RUN_STATE_RUNNING\",\"summary\":\"Audio\"}}]}",
+            )
+            std.sys.Fs.make_dir_all("/tmp/test-brain/conv-sub-1/.system_generated/logs")?
+            std.sys.write_text(
+                "/tmp/test-brain/conv-sub-1/.system_generated/logs/transcript.jsonl",
+                "{\"type\":\"SYSTEM_MESSAGE\",\"step_index\":0,\"content\":\"[EMP_ID:${tm_hire.employee_id}] Zrób dźwięki\"}\n{\"type\":\"PLANNER_RESPONSE\",\"step_index\":1,\"input_tokens\":40,\"output_tokens\":25,\"tool_calls\":[{\"name\":\"write_file\"}]}\n",
+            )?
+
+            let team_req = http.TestReq.post("/api/rooms/native-games/team-task").json<TeamTaskRequest>(TeamTaskRequest {
+                message: "Stwórz natywny Space Shooter z dźwiękiem",
+                project_title: "Team Shooter",
+                native_stack: "Auto",
+                is_new_project: true,
+            })
+            let r_team = http.call_req(team_req)
+            assert r_team.status == 200
+            let team_res = r_team.json<ApiOk>()?
+            assert team_res.conversation_id == "conv-lead-1"
+
+            let r_sync = http.call_req(http.TestReq.post("/api/sync"))
+            assert r_sync.status == 200
+            let synced = r_sync.json<CompanyState>()?
+            let lead_idx = find_employee_index(synced, "emp-4")
+            assert lead_idx is .Some(li) && synced.employees[li].team_role == "lead"
+            let tm_idx = find_employee_index(synced, tm_hire.employee_id)
+            assert tm_idx is .Some(mi) &&
+                synced.employees[mi].team_role == "member" &&
+                synced.employees[mi].active_conversation_id == "conv-sub-1" &&
+                synced.employees[mi].status == "coding" &&
+                synced.employees[mi].active_tool == "write_file"
         }
     }
 }

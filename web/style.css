@@ -142,6 +142,41 @@ html, body {
   color: #cbd5e1;
 }
 
+.world-tag .role-badge {
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  padding: 1px 5px;
+  border-radius: 5px;
+}
+.world-tag .role-lead { background: rgba(234, 179, 8, 0.28); color: #fde047; border: 1px solid rgba(234, 179, 8, 0.55); }
+.world-tag .role-sub { background: rgba(16, 185, 129, 0.28); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.55); }
+
+.team-chip {
+  border-color: rgba(16, 185, 129, 0.45);
+  background: rgba(16, 185, 129, 0.12);
+  color: #d1fae5;
+  font-weight: 600;
+}
+
+.room-team-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.68);
+  border: 1px solid rgba(16, 185, 129, 0.32);
+  align-items: center;
+}
+.room-team-bar .bar-title {
+  width: 100%;
+  font-size: 12px;
+  font-weight: 700;
+  color: #6ee7b7;
+}
+
 .world-tag.vacant {
   border-style: dashed;
   border-color: rgba(148, 163, 184, 0.45);

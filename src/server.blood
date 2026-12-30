@@ -25,6 +25,7 @@ const RT_API_EMP_FIRE: u32 = 22
 const RT_API_EMP_TALK: u32 = 23
 const RT_API_DESK_ADD: u32 = 24
 const RT_API_DESK_REMOVE: u32 = 25
+const RT_API_ROOM_TEAM_TASK: u32 = 26
 const RT_API_PROJ_QA: u32 = 30
 const RT_API_PROJ_LAUNCH: u32 = 31
 
@@ -112,9 +113,10 @@ priv fn upsert_project_meta(
 priv struct PollTarget {
     emp_id: str
     conv_id: str
+    is_lead: bool
 }
 
-/// Synchronizes active Antigravity conversations, transcript telemetry, fired notices, and projects directory.
+/// Synchronizes active Antigravity conversations, spawned subagents, transcript telemetry, fired notices, and projects directory.
 pub fn sync_runtime(shared: view std.sync.Shared<std.sync.Mutex<CompanyRuntime>>, now_ms: u64) needs { std.sys.Fs, http.Client } {
     let targets: Vec<PollTarget> = []
     let agy_cfg = std.sync.Shared.with_mutex(shared) { rt =>
@@ -125,6 +127,7 @@ pub fn sync_runtime(shared: view std.sync.Shared<std.sync.Mutex<CompanyRuntime>>
                 list.push(PollTarget {
                     emp_id: emp.id.clone(),
                     conv_id: emp.active_conversation_id.clone(),
+                    is_lead: emp.team_role == "lead",
                 })
             }
         }
@@ -150,6 +153,94 @@ pub fn sync_runtime(shared: view std.sync.Shared<std.sync.Mutex<CompanyRuntime>>
         }
         let snap = read_transcript_snapshot(agy_cfg.brain_dir, t.conv_id)
         let (new_status, new_bubble) = map_activity_status(conv_status.run_state, snap)
+
+        // If this employee is a Team Lead, discover real Antigravity subagents and bind them to desks in the room.
+        if t.is_lead && agy_ok {
+            let children: Vec<ChildConvInfo> = try {
+                list_child_conversations(agy_cfg, t.conv_id)?
+            } catch {
+                AgyError.NotConfigured { .. }
+                | AgyError.Http { .. }
+                | AgyError.Transport { .. }
+                | AgyError.BadResponse { .. } => [],
+            }
+            for ch in children {
+                let csnap = read_transcript_snapshot(agy_cfg.brain_dir, ch.id)
+                let (c_status, c_bubble) = map_activity_status(ch.run_state, csnap)
+                let ch_changed = std.sync.Shared.with_mutex(shared) { rt =>
+                    let match_idx: Option<u64> = .None
+                    // 1. Existing conversation binding
+                    for i in 0..rt.state.employees.len() {
+                        if rt.state.employees[i].team_lead_conv_id == t.conv_id &&
+                           rt.state.employees[i].team_role == "member" &&
+                           rt.state.employees[i].active_conversation_id == ch.id {
+                            match_idx = .Some(i)
+                            break
+                        }
+                    }
+                    // 2. Explicit [EMP_ID:...] tag in subagent's initial prompt
+                    if match_idx is .None && !csnap.matched_emp_id.is_empty() {
+                        for i in 0..rt.state.employees.len() {
+                            if rt.state.employees[i].team_lead_conv_id == t.conv_id &&
+                               rt.state.employees[i].team_role == "member" &&
+                               rt.state.employees[i].id == csnap.matched_emp_id {
+                                match_idx = .Some(i)
+                                break
+                            }
+                        }
+                    }
+                    // 3. First unassigned teammate in this Lead's team
+                    if match_idx is .None {
+                        for i in 0..rt.state.employees.len() {
+                            if rt.state.employees[i].team_lead_conv_id == t.conv_id &&
+                               rt.state.employees[i].team_role == "member" &&
+                               rt.state.employees[i].active_conversation_id.is_empty() {
+                                match_idx = .Some(i)
+                                break
+                            }
+                        }
+                    }
+                    let did = false
+                    if match_idx is .Some(mi) {
+                        let prev_st = rt.state.employees[mi].status.clone()
+                        let prev_steps = rt.state.employees[mi].total_steps
+                        let prev_cid = rt.state.employees[mi].active_conversation_id.clone()
+                        if prev_st != c_status || prev_steps != csnap.step_count || prev_cid != ch.id {
+                            did = true
+                        }
+                        rt.state.employees[mi].active_conversation_id = ch.id.clone()
+                        rt.state.employees[mi].status = c_status.clone()
+                        rt.state.employees[mi].status_text = c_bubble.clone()
+                        rt.state.employees[mi].active_tool = csnap.last_tool.clone()
+                        rt.state.employees[mi].total_steps = csnap.step_count
+                        rt.state.employees[mi].total_input_tokens = csnap.input_tokens
+                        rt.state.employees[mi].total_output_tokens = csnap.output_tokens
+                        if c_status == "done" && prev_st != "done" && prev_st != "idle" {
+                            let reply = if !csnap.last_reply.is_empty() {
+                                csnap.last_reply.clone()
+                            } else if !ch.summary.is_empty() {
+                                "Szefie, skończyłem swoją część: ${ch.summary}"
+                            } else {
+                                "Szefie, moja część w zespole jest gotowa i przekazana do Leada!"
+                            }
+                            rt.state.employees[mi].chat.push(ChatTurn {
+                                sender: "employee",
+                                text: reply,
+                                timestamp_ms: now_ms,
+                                conversation_id: ch.id.clone(),
+                                model_id: rt.state.employees[mi].model_id.clone(),
+                            })
+                            rt.state.employees[mi].tasks_completed += 1
+                            did = true
+                        }
+                    }
+                    did
+                }
+                if ch_changed {
+                    dirty = true
+                }
+            }
+        }
 
         let changed = std.sync.Shared.with_mutex(shared) { rt =>
             let did_change = false
@@ -182,7 +273,20 @@ pub fn sync_runtime(shared: view std.sync.Shared<std.sync.Mutex<CompanyRuntime>>
                             model_id: rt.state.employees[idx].model_id.clone(),
                         })
                         rt.state.employees[idx].tasks_completed += 1
-                        rt.state.reputation += 15
+                        if t.is_lead {
+                            rt.state.reputation += 30
+                            // Release any teammates that were never assigned a subagent session.
+                            for mi in 0..rt.state.employees.len() {
+                                if rt.state.employees[mi].team_lead_conv_id == t.conv_id &&
+                                   rt.state.employees[mi].team_role == "member" &&
+                                   rt.state.employees[mi].active_conversation_id.is_empty() {
+                                    rt.state.employees[mi].status = "idle"
+                                    rt.state.employees[mi].status_text = "Projekt zespołowy zakończony!"
+                                }
+                            }
+                        } else {
+                            rt.state.reputation += 15
+                        }
                         did_change = true
                     }
                 }
@@ -209,6 +313,200 @@ pub fn sync_runtime(shared: view std.sync.Shared<std.sync.Mutex<CompanyRuntime>>
     }
 }
 
+priv fn dispatch_team_task(
+    shared: view std.sync.Shared<std.sync.Mutex<CompanyRuntime>>,
+    room_id: str,
+    req: TeamTaskRequest,
+) -> http.Response needs { std.sys.Fs, std.sys.Clock, http.Client } {
+    let msg = req.message.trim()
+    if msg.is_empty() {
+        return json_err(400, "empty_message", "Wpisz polecenie dla zespołu.")
+    }
+    let now_ms = std.sys.Clock.now() / 1_000_000
+
+    let prep: Result<(Employee, Vec<Employee>, AgyConfig, str, str, str, str, str, str), http.Response> =
+        std.sync.Shared.with_mutex(shared) { rt =>
+            if find_room_index(rt.state, room_id) is .None {
+                return .Err(json_err(404, "not_found", "Nie znaleziono pokoju: $room_id"))
+            }
+            let room_emps: Vec<Employee> = []
+            for emp in rt.state.employees {
+                if emp.room_id == room_id {
+                    room_emps.push(emp.clone())
+                }
+            }
+            if room_emps.is_empty() {
+                return .Err(json_err(404, "empty_room", "W tym pokoju nie ma żadnych pracowników — najpierw kogoś zatrudnij!"))
+            }
+
+            // Pick Lead: explicit lead_employee_id if present in room, else highest model_lead_rank.
+            let lead_pos: u64 = 0
+            let found_explicit = false
+            if !req.lead_employee_id.is_empty() {
+                for i in 0..room_emps.len() {
+                    if room_emps[i].id == req.lead_employee_id {
+                        lead_pos = i
+                        found_explicit = true
+                        break
+                    }
+                }
+            }
+            if !found_explicit {
+                let best_rank: u64 = 0
+                for i in 0..room_emps.len() {
+                    let r = model_lead_rank(room_emps[i].model_id)
+                    if r > best_rank {
+                        best_rank = r
+                        lead_pos = i
+                    }
+                }
+            }
+
+            let lead = room_emps[lead_pos].clone()
+            let teammates: Vec<Employee> = []
+            for i in 0..room_emps.len() {
+                if i != lead_pos {
+                    teammates.push(room_emps[i].clone())
+                }
+            }
+
+            let cat = if lead.department == "web" || lead.department == "web-games" || lead.department == "native-games" {
+                lead.department.clone()
+            } else if !lead.active_project_category.is_empty() && is_valid_category(lead.active_project_category) {
+                lead.active_project_category.clone()
+            } else {
+                "web"
+            }
+            let chosen_slug = if req.is_new_project {
+                let seed = if !req.project_title.trim().is_empty() { req.project_title } else if !req.project_slug.trim().is_empty() { req.project_slug } else { msg }
+                sanitize_slug(seed)
+            } else if !req.project_slug.trim().is_empty() {
+                sanitize_slug(req.project_slug)
+            } else if !lead.active_project_slug.is_empty() {
+                lead.active_project_slug.clone()
+            } else {
+                sanitize_slug(if !req.project_title.trim().is_empty() { req.project_title } else { msg })
+            }
+            let proj_dir = try {
+                ensure_project_dir(rt.workspace_root, cat, chosen_slug)?
+            } catch {
+                e => return .Err(json_err(500, "fs_error", "Nie można utworzyć katalogu projektu: ${e.kind.message()}")),
+            }
+            let proj_title = if !req.project_title.trim().is_empty() { req.project_title.trim() } else { chosen_slug.clone() }
+            let chosen_stack = if req.native_stack.trim().is_empty() { "Auto" } else { req.native_stack.trim() }
+            let prompt = if teammates.is_empty() {
+                build_employee_prompt(lead, rt.workspace_root, proj_dir, cat, proj_title, chosen_stack, msg, req.is_new_project)
+            } else {
+                build_team_lead_prompt(lead, teammates, rt.workspace_root, proj_dir, cat, proj_title, chosen_stack, msg, req.is_new_project)
+            }
+            .Ok((lead, teammates, rt.agy.clone(), rt.workspace_root.clone(), cat, chosen_slug, proj_title, chosen_stack, prompt))
+        }
+    let (lead_snap, teammates, agy_cfg, ws_root, category, slug, title, stack, prompt_text) = match prep {
+        .Ok(v) => v,
+        .Err(resp) => return resp,
+    }
+
+    if !agy_is_configured(agy_cfg) {
+        std.sync.Shared.with_mutex(shared) { rt =>
+            if find_employee_index(rt.state, lead_snap.id) is .Some(idx) {
+                rt.state.employees[idx].chat.push(ChatTurn {
+                    sender: "boss",
+                    text: msg.clone(),
+                    timestamp_ms: now_ms,
+                    conversation_id: "",
+                    model_id: lead_snap.model_id.clone(),
+                })
+                rt.state.employees[idx].chat.push(ChatTurn {
+                    sender: "system",
+                    text: "Tryb Offline: uruchom serwer z sesji Antigravity, aby uruchomić zespół (Lead + Subagenci).",
+                    timestamp_ms: now_ms,
+                    conversation_id: "",
+                    model_id: lead_snap.model_id.clone(),
+                })
+                rt.state.employees[idx].status = "idle"
+                rt.state.employees[idx].status_text = "Brak połączenia z Antigravity"
+                let _ = try save_state(rt.state_path, rt.state)
+            }
+        }
+        return json_ok("Zapisano zlecenie zespołowe (tryb offline).", "", lead_snap.id, slug)
+    }
+
+    let is_team = !teammates.is_empty()
+    let conv_title = if is_team {
+        "[ZESPÓŁ ${lead_snap.room_id}] $title"
+    } else {
+        "[${lead_snap.name}] $title"
+    }
+    let tags: Vec<str> = if is_team {
+        ["agents-company", "team", "room:${lead_snap.room_id}", "lead:${lead_snap.id}", "project:$slug"]
+    } else {
+        ["agents-company", "room:${lead_snap.room_id}", "emp:${lead_snap.id}", "project:$slug"]
+    }
+    let conv_id = try {
+        create_conversation(agy_cfg, conv_title, lead_snap.model_id, tags, prompt_text)?
+    } catch {
+        AgyError.NotConfigured { message } | AgyError.Transport { message } | AgyError.BadResponse { message } => {
+            return json_err(502, "agy_error", message)
+        }
+        AgyError.Http { status, message } => {
+            return json_err(502, "agy_http_$status", message)
+        }
+    }
+
+    let proj_dir = std.path.join(ws_root, "projects/$category/$slug")
+    let team_count = teammates.len() + 1
+    std.sync.Shared.with_mutex(shared) { rt =>
+        if find_employee_index(rt.state, lead_snap.id) is .Some(idx) {
+            rt.state.employees[idx].status = "thinking"
+            rt.state.employees[idx].status_text = if is_team { "Planuje i zwołuje zespół..." } else { "Przyjąłem, Szefie! Zaczynam..." }
+            rt.state.employees[idx].active_tool = ""
+            rt.state.employees[idx].active_conversation_id = conv_id.clone()
+            rt.state.employees[idx].active_project_slug = slug.clone()
+            rt.state.employees[idx].active_project_category = category.clone()
+            rt.state.employees[idx].team_role = if is_team { "lead" } else { "" }
+            rt.state.employees[idx].team_lead_id = if is_team { lead_snap.id.clone() } else { "" }
+            rt.state.employees[idx].team_lead_conv_id = if is_team { conv_id.clone() } else { "" }
+            rt.state.employees[idx].chat.push(ChatTurn {
+                sender: "boss",
+                text: msg.clone(),
+                timestamp_ms: now_ms,
+                conversation_id: conv_id.clone(),
+                model_id: lead_snap.model_id.clone(),
+            })
+        }
+        let lead_name = lead_snap.name.clone()
+        for tm in teammates {
+            if find_employee_index(rt.state, tm.id) is .Some(mi) {
+                rt.state.employees[mi].status = "thinking"
+                rt.state.employees[mi].status_text = "Czeka na przydział od $lead_name..."
+                rt.state.employees[mi].active_tool = ""
+                rt.state.employees[mi].active_conversation_id = ""
+                rt.state.employees[mi].active_project_slug = slug.clone()
+                rt.state.employees[mi].active_project_category = category.clone()
+                rt.state.employees[mi].team_role = "member"
+                rt.state.employees[mi].team_lead_id = lead_snap.id.clone()
+                rt.state.employees[mi].team_lead_conv_id = conv_id.clone()
+                rt.state.employees[mi].chat.push(ChatTurn {
+                    sender: "system",
+                    text: "Projekt zespołowy \"$title\" — czekam na delegację roli od Team Leada ($lead_name).",
+                    timestamp_ms: now_ms,
+                    conversation_id: conv_id.clone(),
+                    model_id: rt.state.employees[mi].model_id.clone(),
+                })
+            }
+        }
+        upsert_project_meta(mut rt.state, category, slug, title, stack, lead_snap.id, conv_id, proj_dir)
+        rt.state.projects = scan_projects(rt.workspace_root, rt.state.projects)
+        let _ = try save_state(rt.state_path, rt.state)
+    }
+
+    if is_team {
+        json_ok("Zespół ($team_count os.) ruszył! Lead: ${lead_snap.name}.", conv_id, lead_snap.id, slug)
+    } else {
+        json_ok("W pokoju jest 1 osoba — ${lead_snap.name} realizuje projekt solo.", conv_id, lead_snap.id, slug)
+    }
+}
+
 priv fn handle_talk(
     shared: view std.sync.Shared<std.sync.Mutex<CompanyRuntime>>,
     emp_id: str,
@@ -219,6 +517,26 @@ priv fn handle_talk(
         std.json.decode<TalkRequest>(raw)?
     } catch {
         std.json.Bad { .. } => return json_err(400, "bad_json", "Nieprawidłowy JSON w żądaniu rozmowy."),
+    }
+    if req.team_mode {
+        let room_opt: Option<str> = std.sync.Shared.with_mutex(shared) { rt =>
+            match find_employee_index(rt.state, emp_id) {
+                .Some(i) => .Some(rt.state.employees[i].room_id.clone()),
+                .None => .None,
+            }
+        }
+        let room_id = match room_opt {
+            .Some(rid) => rid,
+            .None => return json_err(404, "not_found", "Nie znaleziono pracownika: $emp_id"),
+        }
+        return dispatch_team_task(shared, room_id, TeamTaskRequest {
+            lead_employee_id: emp_id.clone(),
+            message: req.message,
+            project_slug: req.project_slug,
+            project_title: req.project_title,
+            native_stack: req.native_stack,
+            is_new_project: req.is_new_project,
+        })
     }
     let msg = req.message.trim()
     if msg.is_empty() {
@@ -317,6 +635,9 @@ priv fn handle_talk(
             rt.state.employees[idx].active_conversation_id = conv_id.clone()
             rt.state.employees[idx].active_project_slug = slug.clone()
             rt.state.employees[idx].active_project_category = category.clone()
+            rt.state.employees[idx].team_role = ""
+            rt.state.employees[idx].team_lead_id = ""
+            rt.state.employees[idx].team_lead_conv_id = ""
             rt.state.employees[idx].chat.push(ChatTurn {
                 sender: "boss",
                 text: msg.clone(),
@@ -456,6 +777,7 @@ pub layer OfficeApp(shared: view std.sync.Shared<std.sync.Mutex<CompanyRuntime>>
         b.add(http.Method.Post, "/api/employees/{id}/talk", RT_API_EMP_TALK)?
         b.add(http.Method.Post, "/api/desks/add", RT_API_DESK_ADD)?
         b.add(http.Method.Post, "/api/desks/{id}/remove", RT_API_DESK_REMOVE)?
+        b.add(http.Method.Post, "/api/rooms/{id}/team-task", RT_API_ROOM_TEAM_TASK)?
         b.add(http.Method.Post, "/api/projects/{slug}/qa", RT_API_PROJ_QA)?
         b.add(http.Method.Post, "/api/projects/{slug}/launch", RT_API_PROJ_LAUNCH)?
     }
@@ -631,6 +953,16 @@ pub layer OfficeApp(shared: view std.sync.Shared<std.sync.Mutex<CompanyRuntime>>
                     .Err(resp) => return resp,
                 }
                 json_ok("Usunięto biurko: ${desk.label}.", "", "", "")
+            }
+            RT_API_ROOM_TEAM_TASK => {
+                let room_id = req.param(0) ?? ""
+                let raw = (try std.text.from_utf8_slice(req.body_bytes())).ok() ?? ""
+                let payload = try {
+                    std.json.decode<TeamTaskRequest>(raw)?
+                } catch {
+                    std.json.Bad { .. } => return json_err(400, "bad_json", "Nieprawidłowy JSON zadania zespołowego."),
+                }
+                dispatch_team_task(shared, room_id, payload)
             }
             RT_API_PROJ_QA => {
                 let slug = req.param(0) ?? ""

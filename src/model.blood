@@ -54,6 +54,9 @@ pub struct Employee {
     pub total_input_tokens: u64
     pub total_output_tokens: u64
     pub tasks_completed: u64
+    pub team_role: str = ""
+    pub team_lead_id: str = ""
+    pub team_lead_conv_id: str = ""
     pub chat: Vec<ChatTurn>
 }
 
@@ -148,6 +151,18 @@ pub struct TalkRequest {
     pub project_title: str = ""
     pub native_stack: str = "Auto"
     pub is_new_project: bool = false
+    pub team_mode: bool = false
+}
+
+/// Request payload for dispatching a Team Project to an entire room (Lead + Subagents).
+@derive(std.Json, Eq, Show)
+pub struct TeamTaskRequest {
+    pub lead_employee_id: str = ""
+    pub message: str
+    pub project_slug: str = ""
+    pub project_title: str = ""
+    pub native_stack: str = "Auto"
+    pub is_new_project: bool = true
 }
 
 /// Request payload for dispatching a project to the QA & Build Lab.

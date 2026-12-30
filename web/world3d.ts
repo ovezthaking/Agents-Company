@@ -88,6 +88,13 @@ interface ScreenPoint {
   y: number;
 }
 
+interface TeamLinkOrb {
+  orb: THREE.Mesh;
+  curve: THREE.QuadraticBezierCurve3;
+  speed: number;
+  offset: number;
+}
+
 type BoardKind = "kanban" | "dark" | "arcade" | "wireframe";
 
 // Room layout matching src/hr.blood exact coordinates.
@@ -349,6 +356,9 @@ export class OfficeWorld3D {
   seenFiredIds: Set<string>;
   colliders: AabbCollider[];
   blinkingLeds: BlinkingLed[];
+  teamLinksGroup: THREE.Group;
+  teamLinkOrbs: TeamLinkOrb[];
+  teamLinksKey: string;
   floorMesh: THREE.Mesh | null;
   activeTalkEmpId: string | null;
   nearbyTarget: InteractTarget | null;
@@ -401,6 +411,10 @@ export class OfficeWorld3D {
     this.seenFiredIds = new Set();
     this.colliders = [];
     this.blinkingLeds = [];
+    this.teamLinksGroup = new THREE.Group();
+    this.scene.add(this.teamLinksGroup);
+    this.teamLinkOrbs = [];
+    this.teamLinksKey = "";
     this.floorMesh = null;
     this.activeTalkEmpId = null;
     this.nearbyTarget = null;
@@ -1013,9 +1027,14 @@ export class OfficeWorld3D {
 
         const bubbleText = emp.status_text || (active ? "Pracuje…" : "Gotowy!");
         const badge = this.shortModelBadge(emp.model_id);
+        const rolePill = active && emp.team_role === "lead"
+          ? `<span class="role-badge role-lead">LEAD</span>`
+          : active && emp.team_role === "member"
+          ? `<span class="role-badge role-sub">SUBAGENT</span>`
+          : "";
         node.labelEl.innerHTML = `
           <div class="world-bubble status-${this.escape(emp.status)}">${this.escape(bubbleText)}</div>
-          <div class="world-tag">${this.escape(emp.name)} <span class="m-badge">${this.escape(badge)}</span></div>
+          <div class="world-tag">${rolePill}${this.escape(emp.name)} <span class="m-badge">${this.escape(badge)}</span></div>
         `;
       } else {
         if (node.empMesh) {
@@ -1035,12 +1054,72 @@ export class OfficeWorld3D {
       }
     }
 
+    this.updateTeamLinks(state);
+
     for (const notice of state.fired_recent || []) {
       const key = `${notice.employee_id}:${notice.fired_at_ms}`;
       if (!this.seenFiredIds.has(key)) {
         this.seenFiredIds.add(key);
         this.spawnFiredWalkout(notice);
       }
+    }
+  }
+
+  updateTeamLinks(state: CompanyState): void {
+    const activeSet = new Set(["thinking", "coding", "terminal", "research"]);
+    const leadsByConv = new Map<string, { desk_id: string; id: string }>();
+    for (const emp of state.employees || []) {
+      if (emp.team_role === "lead" && emp.team_lead_conv_id && activeSet.has(emp.status)) {
+        leadsByConv.set(emp.team_lead_conv_id, emp);
+      }
+    }
+    const pairs: Array<[{ desk_id: string; id: string }, { desk_id: string; active_conversation_id: string }]> = [];
+    for (const emp of state.employees || []) {
+      if (emp.team_role === "member" && emp.team_lead_conv_id && activeSet.has(emp.status)) {
+        const lead = leadsByConv.get(emp.team_lead_conv_id);
+        if (lead && lead.id !== emp.id) {
+          pairs.push([lead, emp]);
+        }
+      }
+    }
+    const key = pairs.map(([l, m]) => `${l.desk_id}->${m.desk_id}:${m.active_conversation_id ? "1" : "0"}`).join("|");
+    if (key === this.teamLinksKey) return;
+    this.teamLinksKey = key;
+
+    while (this.teamLinksGroup.children.length > 0) {
+      const child = this.teamLinksGroup.children[0];
+      if (child instanceof THREE.Line || child instanceof THREE.Mesh) {
+        child.geometry.dispose();
+        if (!Array.isArray(child.material)) {
+          child.material.dispose();
+        }
+      }
+      this.teamLinksGroup.remove(child);
+    }
+    this.teamLinkOrbs = [];
+
+    for (const [lead, member] of pairs) {
+      const ln = this.deskNodes.get(lead.desk_id);
+      const mn = this.deskNodes.get(member.desk_id);
+      if (!ln || !mn) continue;
+      const start = new THREE.Vector3(ln.def.x, 1.55, ln.def.z);
+      const end = new THREE.Vector3(mn.def.x, 1.55, mn.def.z);
+      const mid = start.clone().lerp(end, 0.5);
+      mid.y += 1.25;
+      const curve = new THREE.QuadraticBezierCurve3(start, mid, end);
+      const pts = curve.getPoints(28);
+      const bound = !!member.active_conversation_id;
+      const color = bound ? 0x10b981 : 0xeab308;
+      const lineGeo = new THREE.BufferGeometry().setFromPoints(pts);
+      const lineMat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: bound ? 0.9 : 0.45 });
+      const line = new THREE.Line(lineGeo, lineMat);
+      this.teamLinksGroup.add(line);
+
+      const orbGeo = new THREE.SphereGeometry(0.11, 10, 10);
+      const orbMat = new THREE.MeshBasicMaterial({ color: bound ? 0x6ee7b7 : 0xfde047 });
+      const orb = new THREE.Mesh(orbGeo, orbMat);
+      this.teamLinksGroup.add(orb);
+      this.teamLinkOrbs.push({ orb, curve, speed: bound ? 0.85 : 0.4, offset: this.teamLinkOrbs.length * 0.37 });
     }
   }
 
@@ -1365,6 +1444,13 @@ export class OfficeWorld3D {
     for (const l of this.blinkingLeds) {
       const on = Math.sin(this.elapsed * 5.5 + l.phase) > -0.2;
       l.mat.color.setHex(on ? l.base : 0x0f172a);
+    }
+
+    // Animate glowing data orbs along active Lead <-> Subagent collaboration arcs
+    for (const item of this.teamLinkOrbs) {
+      const rawT = (this.elapsed * item.speed + item.offset) % 2.0;
+      const t = rawT <= 1.0 ? rawT : 2.0 - rawT;
+      item.orb.position.copy(item.curve.getPoint(t));
     }
 
     let bestTarget: InteractTarget | null = null;

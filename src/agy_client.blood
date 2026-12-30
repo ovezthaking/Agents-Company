@@ -16,6 +16,14 @@ pub struct ConvStatus {
     pub summary: str
 }
 
+/// Child subagent conversation discovered via ListConversations.
+@derive(Eq, Show)
+pub struct ChildConvInfo {
+    pub id: str
+    pub run_state: str
+    pub summary: str
+}
+
 /// Errors raised while talking to Antigravity ConversationService.
 @derive(Eq, Show)
 pub enum AgyError {
@@ -54,6 +62,12 @@ priv struct ArchiveAnnotations {
 priv struct ArchiveConvBody {
     conversationId: str
     annotations: ArchiveAnnotations
+}
+
+@derive(std.Json)
+priv struct ListChildrenBody {
+    parentConversationId: str
+    pageSize: u64
 }
 
 /// Loads local Antigravity connection settings from environment variables.
@@ -162,4 +176,43 @@ pub fn archive_conversation(cfg: AgyConfig, conv_id: str) needs { http.Client } 
         annotations: ArchiveAnnotations { archived: true },
     }
     let _ = agy_post_json(cfg, "UpdateConversation", std.json.encode<ArchiveConvBody>(payload))?
+}
+
+/// Lists child subagent conversations spawned by a parent Lead conversation.
+pub fn list_child_conversations(cfg: AgyConfig, parent_conv_id: str) -> Vec<ChildConvInfo> needs { http.Client } fails { AgyError } {
+    let payload = ListChildrenBody {
+        parentConversationId: parent_conv_id.clone(),
+        pageSize: 20,
+    }
+    let body_text = agy_post_json(cfg, "ListConversations", std.json.encode<ListChildrenBody>(payload))?
+    let bytes = std.bytes.of_str(body_text)
+    let c = std.json.Cursor.new(bytes)
+    let out: Vec<ChildConvInfo> = []
+    if (try c.opt_field("conversations")).ok() is .Some(opt_arr) {
+        if opt_arr is .Some(arr_val) {
+            let arr = arr_val
+            loop {
+                let next_item = (try arr.next_elem()).ok() ?? .None
+                let .Some(item) = next_item else { break }
+                let cid = (try item.str_or("id", "")).ok() ?? ""
+                if cid.is_empty() {
+                    continue
+                }
+                let run_state = "RUN_STATE_IDLE"
+                let summary = ""
+                if (try item.opt_field("state")).ok() is .Some(opt_st) {
+                    if opt_st is .Some(st) {
+                        run_state = (try st.str_or("runState", "RUN_STATE_IDLE")).ok() ?? "RUN_STATE_IDLE"
+                        summary = (try st.str_or("summary", "")).ok() ?? ""
+                    }
+                }
+                out.push(ChildConvInfo {
+                    id: cid,
+                    run_state,
+                    summary,
+                })
+            }
+        }
+    }
+    out
 }

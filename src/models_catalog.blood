@@ -149,3 +149,49 @@ pub fn model_label(id: str) -> str {
     }
     id.clone()
 }
+
+/// Maps a catalog model ID to the exact `Model` string accepted by Antigravity `invoke_subagent`.
+pub fn subagent_model_name(id: str) -> str {
+    match id {
+        "gemini-pro-orchestrator" => "Orchestrator (Neon)",
+        "gemini-4-neon-xhigh" => "Gemini Neon (XHigh)",
+        "gemini-4-neon-high" => "Gemini Neon (High)",
+        "gemini-4-neon-medium" => "Gemini Neon (Medium)",
+        "gemini-4-neon-low" => "Gemini Neon (Low)",
+        "gemini-4-carbon-high" => "Gemini Carbon (High)",
+        "gemini-4-carbon-medium" => "Gemini Carbon (Medium)",
+        "gemini-4-carbon-low" => "Gemini Carbon (Low)",
+        "gemini-helium-xhigh" => "Gemini Helium (XHigh)",
+        "gemini-helium-high" => "Gemini Helium (High)",
+        "gemini-helium-medium" => "Gemini Helium (Medium)",
+        "gemini-helium-low" => "Gemini Helium (Low)",
+        "gemini-4-hydrogen-xhigh" => "Gemini Hydrogen (XHigh)",
+        "gemini-4-hydrogen-high" => "Gemini Hydrogen (High)",
+        "gemini-4-hydrogen-medium" => "Gemini Hydrogen (Medium)",
+        "gemini-4-hydrogen-low" => "Gemini Hydrogen (Low)",
+        _ => "inherit",
+    }
+}
+
+/// Returns the default Team Lead priority rank for a model ID (higher = preferred Lead).
+pub fn model_lead_rank(id: str) -> u64 {
+    match id {
+        "gemini-pro-orchestrator" => 100,
+        "gemini-4-neon-xhigh" => 86,
+        "gemini-4-neon-high" => 84,
+        "gemini-4-neon-medium" => 82,
+        "gemini-4-neon-low" => 80,
+        "gemini-4-carbon-high" => 64,
+        "gemini-4-carbon-medium" => 62,
+        "gemini-4-carbon-low" => 60,
+        "gemini-helium-xhigh" => 46,
+        "gemini-helium-high" => 44,
+        "gemini-helium-medium" => 42,
+        "gemini-helium-low" => 40,
+        "gemini-4-hydrogen-xhigh" => 26,
+        "gemini-4-hydrogen-high" => 24,
+        "gemini-4-hydrogen-medium" => 22,
+        "gemini-4-hydrogen-low" => 20,
+        _ => 10,
+    }
+}

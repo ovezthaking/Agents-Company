@@ -267,6 +267,15 @@ function renderTalkDrawer(emp: Employee): void {
   const isNative = emp.department === "native-games";
   getEl("td-native-stack").classList.toggle("hidden", !isNative);
 
+  // Room team info for Lead + Subagents mode
+  const roomTeam = state.employees.filter((e) => e.room_id === emp.room_id);
+  const teamInfo = getEl("td-team-info");
+  if (roomTeam.length >= 2) {
+    teamInfo.textContent = `${roomTeam.length} os. w pokoju (subagenci gotowi)`;
+  } else {
+    teamInfo.textContent = "1 os. w pokoju — dodaj biurko i zatrudnij zespół";
+  }
+
   renderTalkProjectActions(emp);
 
   const chat = getEl("td-chat");
@@ -524,6 +533,21 @@ function renderShowroom(): void {
     bindProjectButtons(projWrap);
   }
 
+  function findBestLeadInDept(dept: string): Employee | null {
+    const inDept = currentState.employees.filter((e) => e.department === dept);
+    const pool = inDept.length > 0 ? inDept : currentState.employees;
+    if (pool.length === 0) return null;
+    const rank = (m: string | undefined): number => {
+      if (!m) return 0;
+      if (m.includes("orchestrator")) return 100;
+      if (m.includes("neon")) return 80;
+      if (m.includes("carbon")) return 60;
+      if (m.includes("helium")) return 40;
+      return 20;
+    };
+    return [...pool].sort((a, b) => rank(b.model_id) - rank(a.model_id))[0] || null;
+  }
+
   // 3. Contracts tab
   const cWrap = getEl("tab-contracts");
   cWrap.innerHTML =
@@ -538,7 +562,8 @@ function renderShowroom(): void {
       </div>
       <p>${escapeHtml(c.prompt)}</p>
       <div class="card-actions">
-        <button class="btn btn-gold btn-sm" data-contract="${escapeHtml(c.id)}">Przydziel działowi</button>
+        <button class="btn btn-gold btn-sm" data-contract="${escapeHtml(c.id)}">Przydziel 1 osobie</button>
+        <button class="btn btn-green btn-sm" data-contract-team="${escapeHtml(c.id)}">👥 Zleć Zespołowi</button>
       </div>
     </div>
   `
@@ -549,13 +574,32 @@ function renderShowroom(): void {
     btn.onclick = () => {
       const c = currentState.contracts.find((x) => x.id === btn.dataset.contract);
       if (!c) return;
-      const emp = currentState.employees.find((e) => e.department === c.department) || currentState.employees[0];
+      const emp = findBestLeadInDept(c.department);
       if (!emp) {
         toast("Brak pracowników w tym dziale — zatrudnij kogoś!", "error");
         return;
       }
       getEl("showroom-modal").classList.add("hidden");
       openTalkDrawer(emp.id);
+      getEl<HTMLInputElement>("td-team-toggle").checked = false;
+      getEl<HTMLInputElement>("td-new-toggle").checked = true;
+      getEl("td-new-fields").classList.remove("hidden");
+      getEl<HTMLInputElement>("td-new-title").value = c.title;
+      getEl<HTMLTextAreaElement>("td-input").value = c.prompt;
+    };
+  });
+  cWrap.querySelectorAll<HTMLButtonElement>("[data-contract-team]").forEach((btn) => {
+    btn.onclick = () => {
+      const c = currentState.contracts.find((x) => x.id === btn.dataset.contractTeam);
+      if (!c) return;
+      const lead = findBestLeadInDept(c.department);
+      if (!lead) {
+        toast("Brak pracowników w tym dziale — zatrudnij zespół!", "error");
+        return;
+      }
+      getEl("showroom-modal").classList.add("hidden");
+      openTalkDrawer(lead.id);
+      getEl<HTMLInputElement>("td-team-toggle").checked = true;
       getEl<HTMLInputElement>("td-new-toggle").checked = true;
       getEl("td-new-fields").classList.remove("hidden");
       getEl<HTMLInputElement>("td-new-title").value = c.title;
@@ -565,8 +609,22 @@ function renderShowroom(): void {
 
   // 4. Team HR tab
   const tWrap = getEl("tab-team");
+  const deptRooms = currentState.rooms.filter((r) => r.id !== "lounge");
+  const quickTeamBtns = deptRooms
+    .map((r) => {
+      const members = currentState.employees.filter((e) => e.room_id === r.id);
+      const label = `${r.name}: ${members.length} os.`;
+      return members.length > 0
+        ? `<button class="btn btn-sm ${members.length >= 2 ? "btn-green" : ""}" data-room-team="${escapeHtml(r.id)}">👥 ${escapeHtml(label)}</button>`
+        : `<button class="btn btn-sm" data-room-grow="${escapeHtml(r.id)}">+ ${escapeHtml(r.name)} (0 os.)</button>`;
+    })
+    .join("");
   tWrap.innerHTML =
-    `<div class="card-grid">` +
+    `<div class="room-team-bar">
+      <div class="bar-title">🚀 Szybkie zlecenie zespołowe dla pokoju (Lead + Subagenci)</div>
+      ${quickTeamBtns}
+    </div>
+    <div class="card-grid">` +
     currentState.employees
       .map(
         (e) => `
@@ -575,6 +633,13 @@ function renderShowroom(): void {
       <div class="card-meta">
         <span class="badge-dept">${escapeHtml(e.department)}</span>
         <span class="badge-dept">${escapeHtml(e.model_id)}</span>
+        ${
+          e.team_role === "lead"
+            ? `<span class="badge-dept" style="color:#fde047">LEAD</span>`
+            : e.team_role === "member"
+            ? `<span class="badge-dept" style="color:#6ee7b7">SUBAGENT</span>`
+            : ""
+        }
         <span>${escapeHtml(STATUS_LABELS[e.status] || e.status)}</span>
       </div>
       <p>${escapeHtml(e.personality)}</p>
@@ -587,6 +652,18 @@ function renderShowroom(): void {
       )
       .join("") +
     `</div>`;
+  tWrap.querySelectorAll<HTMLButtonElement>("[data-room-team]").forEach((btn) => {
+    btn.onclick = () => {
+      const lead = findBestLeadInDept(btn.dataset.roomTeam || "");
+      if (!lead) return;
+      getEl("showroom-modal").classList.add("hidden");
+      openTalkDrawer(lead.id);
+      getEl<HTMLInputElement>("td-team-toggle").checked = true;
+    };
+  });
+  tWrap.querySelectorAll<HTMLButtonElement>("[data-room-grow]").forEach((btn) => {
+    btn.onclick = () => switchTab("desks");
+  });
   tWrap.querySelectorAll<HTMLButtonElement>("[data-talk]").forEach((btn) => {
     btn.onclick = () => {
       getEl("showroom-modal").classList.add("hidden");
@@ -746,12 +823,14 @@ getEl<HTMLFormElement>("td-form").onsubmit = async (e) => {
   const msg = input.value.trim();
   if (!msg) return;
   const isNew = getEl<HTMLInputElement>("td-new-toggle").checked;
+  const teamMode = getEl<HTMLInputElement>("td-team-toggle").checked;
   const payload = {
     message: msg,
     project_slug: isNew ? "" : getEl<HTMLSelectElement>("td-project").value,
     project_title: isNew ? getEl<HTMLInputElement>("td-new-title").value.trim() : "",
     native_stack: getEl<HTMLSelectElement>("td-native-stack").value,
     is_new_project: isNew,
+    team_mode: teamMode,
   };
   try {
     const res = await apiPost(`/api/employees/${encodeURIComponent(activeEmpId)}/talk`, payload);
