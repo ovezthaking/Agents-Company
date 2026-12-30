@@ -1,0 +1,14 @@
+{
+  "name": "agents-company-3d-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:web": "tsc",
+    "typecheck": "tsc --noEmit",
+    "watch:web": "tsc --watch"
+  },
+  "devDependencies": {
+    "@types/three": "^0.170.0",
+    "typescript": "^5.9.3"
+  }
+}
