@@ -1,0 +1,595 @@
+namespace agents_company
+
+/// Builds the default 6-room, 10-desk, 5-employee starter office.
+pub fn default_company_state() -> CompanyState {
+    let rooms: Vec<RoomDef> = [
+        RoomDef {
+            id: "ceo",
+            name: "Gabinet Szefa & PM",
+            department: "ceo",
+            color: "#eab308",
+            description: "Twój gabinet zarządczy oraz biurko Architekta/PM.",
+        },
+        RoomDef {
+            id: "web",
+            name: "Web Dev Studio",
+            department: "web",
+            color: "#06b6d4",
+            description: "Strony internetowe, landing page, aplikacje SaaS i dashboardy.",
+        },
+        RoomDef {
+            id: "web-games",
+            name: "Web & WebGL Arcade",
+            department: "web-games",
+            color: "#ec4899",
+            description: "Gry przeglądarkowe 2D/3D (Canvas, WebGL, WebAudio).",
+        },
+        RoomDef {
+            id: "native-games",
+            name: "Native Game Engine Studio",
+            department: "native-games",
+            color: "#10b981",
+            description: "Prawdziwe gry desktopowe na Linuxa (Blood UI / Rust / C++ / Pygame).",
+        },
+        RoomDef {
+            id: "qa",
+            name: "QA & Build Lab",
+            department: "qa",
+            color: "#f59e0b",
+            description: "Testowanie, audyt kodu, kompilacja i łapanie bugów.",
+        },
+        RoomDef {
+            id: "lounge",
+            name: "Lounge & Showroom",
+            department: "lounge",
+            color: "#f97316",
+            description: "Strefa relaksu, automaty Arcade i launcher gotowych projektów.",
+        },
+    ]
+
+    // Coordinates match the 3D office rooms in web/world3d.js (facing_y in radians).
+    let desks: Vec<DeskDef> = [
+        DeskDef { id: "desk-pm-1", room_id: "ceo", label: "Biurko Architekta", x: -10.0, z: -7.5, facing_y: 0.0 },
+        DeskDef { id: "desk-web-1", room_id: "web", label: "Web #1", x: -2.0, z: -8.0, facing_y: 0.0 },
+        DeskDef { id: "desk-web-2", room_id: "web", label: "Web #2 (wolne)", x: 2.0, z: -8.0, facing_y: 0.0 },
+        DeskDef { id: "desk-wgame-1", room_id: "web-games", label: "WebGame #1", x: 9.0, z: -8.0, facing_y: 0.0 },
+        DeskDef { id: "desk-wgame-2", room_id: "web-games", label: "WebGame #2 (wolne)", x: 13.0, z: -8.0, facing_y: 0.0 },
+        DeskDef { id: "desk-ngame-1", room_id: "native-games", label: "Native #1", x: -13.0, z: 7.5, facing_y: 3.14159 },
+        DeskDef { id: "desk-ngame-2", room_id: "native-games", label: "Native #2 (wolne)", x: -9.0, z: 7.5, facing_y: 3.14159 },
+        DeskDef { id: "desk-qa-1", room_id: "qa", label: "QA #1", x: -2.0, z: 7.5, facing_y: 3.14159 },
+        DeskDef { id: "desk-qa-2", room_id: "qa", label: "QA #2 (wolne)", x: 2.0, z: 7.5, facing_y: 3.14159 },
+        DeskDef { id: "desk-hot-1", room_id: "ceo", label: "Asystent Szefa (wolne)", x: -14.0, z: -7.5, facing_y: 0.0 },
+    ]
+
+    let employees: Vec<Employee> = [
+        Employee {
+            id: "emp-1",
+            name: "Marek",
+            title: "Lead Architect & PM",
+            department: "ceo",
+            desk_id: "desk-pm-1",
+            room_id: "ceo",
+            model_id: "gemini-pro-orchestrator",
+            avatar_color: "#e6b89c",
+            shirt_color: "#eab308",
+            personality: "Strategiczny, myśli architektonicznie, rozkłada złożone pomysły Szefa na konkretne etapy.",
+            status: "idle",
+            status_text: "Czekam na brief, Szefie!",
+            active_tool: "",
+            active_conversation_id: "",
+            active_project_slug: "",
+            active_project_category: "",
+            total_steps: 0,
+            total_input_tokens: 0,
+            total_output_tokens: 0,
+            tasks_completed: 0,
+            chat: [
+                ChatTurn {
+                    sender: "employee",
+                    text: "Cześć Szefie! Jestem gotowy zaplanować kolejny projekt i dopilnować jakości w całym studiu.",
+                    timestamp_ms: 0,
+                    conversation_id: "",
+                    model_id: "gemini-pro-orchestrator",
+                },
+            ],
+        },
+        Employee {
+            id: "emp-2",
+            name: "Zosia",
+            title: "Frontend Web Engineer",
+            department: "web",
+            desk_id: "desk-web-1",
+            room_id: "web",
+            model_id: "gemini-helium-high",
+            avatar_color: "#f2c6a0",
+            shirt_color: "#06b6d4",
+            personality: "Szybka, dba o detale UI/UX, responsywność i nowoczesną estetykę.",
+            status: "idle",
+            status_text: "Gotowa na nową stronę!",
+            active_tool: "",
+            active_conversation_id: "",
+            active_project_slug: "",
+            active_project_category: "web",
+            total_steps: 0,
+            total_input_tokens: 0,
+            total_output_tokens: 0,
+            tasks_completed: 0,
+            chat: [
+                ChatTurn {
+                    sender: "employee",
+                    text: "Hej Szefie! Jeśli potrzebujesz strony, landing page'a albo dashboardu — podejdź i opowiedz pomysł.",
+                    timestamp_ms: 0,
+                    conversation_id: "",
+                    model_id: "gemini-helium-high",
+                },
+            ],
+        },
+        Employee {
+            id: "emp-3",
+            name: "Kuba",
+            title: "WebGL & Canvas Game Dev",
+            department: "web-games",
+            desk_id: "desk-wgame-1",
+            room_id: "web-games",
+            model_id: "gemini-4-carbon-medium",
+            avatar_color: "#d9a787",
+            shirt_color: "#ec4899",
+            personality: "Kreatywny, kocha game feel, cząsteczki, dźwięki retro i płynne 60 FPS w przeglądarce.",
+            status: "idle",
+            status_text: "Chcesz nową grę Web?",
+            active_tool: "",
+            active_conversation_id: "",
+            active_project_slug: "",
+            active_project_category: "web-games",
+            total_steps: 0,
+            total_input_tokens: 0,
+            total_output_tokens: 0,
+            tasks_completed: 0,
+            chat: [
+                ChatTurn {
+                    sender: "employee",
+                    text: "Siema Szefie! Zbuduję dowolną grę 2D/3D do odpalenia od razu w przeglądarce.",
+                    timestamp_ms: 0,
+                    conversation_id: "",
+                    model_id: "gemini-4-carbon-medium",
+                },
+            ],
+        },
+        Employee {
+            id: "emp-4",
+            name: "Wiktoria",
+            title: "Native Engine Engineer",
+            department: "native-games",
+            desk_id: "desk-ngame-1",
+            room_id: "native-games",
+            model_id: "gemini-4-neon-high",
+            avatar_color: "#f0c8ab",
+            shirt_color: "#10b981",
+            personality: "Silnikowiec — pisze prawdziwe natywne gry desktopowe na Linuxa (Blood, Rust, C++, Pygame) z kompilacją i run.sh.",
+            status: "idle",
+            status_text: "Gotowa na natywny silnik!",
+            active_tool: "",
+            active_conversation_id: "",
+            active_project_slug: "",
+            active_project_category: "native-games",
+            total_steps: 0,
+            total_input_tokens: 0,
+            total_output_tokens: 0,
+            tasks_completed: 0,
+            chat: [
+                ChatTurn {
+                    sender: "employee",
+                    text: "Dzień dobry Szefie! Tutaj robimy prawdziwe gry desktopowe odpalane w osobnym oknie na Linuxie. Wybierz silnik albo zostaw Auto!",
+                    timestamp_ms: 0,
+                    conversation_id: "",
+                    model_id: "gemini-4-neon-high",
+                },
+            ],
+        },
+        Employee {
+            id: "emp-5",
+            name: "Tomek",
+            title: "QA & Build Hunter",
+            department: "qa",
+            desk_id: "desk-qa-1",
+            room_id: "qa",
+            model_id: "gemini-4-hydrogen-high",
+            avatar_color: "#e2b28e",
+            shirt_color: "#f59e0b",
+            personality: "Sceptyczny tester, sprawdza błędy runtime, kolizje, kompilację i krawędziowe przypadki.",
+            status: "idle",
+            status_text: "Gotowy łapać bugi!",
+            active_tool: "",
+            active_conversation_id: "",
+            active_project_slug: "",
+            active_project_category: "",
+            total_steps: 0,
+            total_input_tokens: 0,
+            total_output_tokens: 0,
+            tasks_completed: 0,
+            chat: [
+                ChatTurn {
+                    sender: "employee",
+                    text: "Szefie, jak coś trzeba przetestować, skompilować albo naprawić — podsyłaj do QA Lab.",
+                    timestamp_ms: 0,
+                    conversation_id: "",
+                    model_id: "gemini-4-hydrogen-high",
+                },
+            ],
+        },
+    ]
+
+    let contracts: Vec<ContractTemplate> = [
+        ContractTemplate {
+            id: "c-web-coffee",
+            title: "Kawiarnia Specialty - Landing",
+            category: "web",
+            department: "web",
+            native_stack: "Auto",
+            prompt: "Stwórz nowoczesny, elegancki landing page kawiarni specialty 'Czarna Ziarenko' z animowanym menu napojów, filtrem kategorii (Espresso / Przelew / Desery), sekcją lokalizacji i koszykiem zamówienia demo.",
+        },
+        ContractTemplate {
+            id: "c-web-dash",
+            title: "Dashboard Analityczny SaaS",
+            category: "web",
+            department: "web",
+            native_stack: "Auto",
+            prompt: "Zbuduj interaktywny dashboard analityczny SaaS z wykresem przychodów (Canvas/SVG), przełącznikiem okresu (7d/30d/12m), tabelą klientów z wyszukiwarką i trybem ciemnym.",
+        },
+        ContractTemplate {
+            id: "c-wgame-snake",
+            title: "Neon Snake Arcade",
+            category: "web-games",
+            department: "web-games",
+            native_stack: "Auto",
+            prompt: "Zrób soczystą grę Neon Snake w HTML5 Canvas z power-upami (spowolnienie czasu, podwójne punkty, tarcza), efektami cząsteczek, dźwiękami WebAudio, tabelą rekordów localStorage i ekranem start/restart.",
+        },
+        ContractTemplate {
+            id: "c-wgame-td",
+            title: "Cyber Tower Defense",
+            category: "web-games",
+            department: "web-games",
+            native_stack: "Auto",
+            prompt: "Stwórz grywalne Tower Defense na Canvasie: fale przeciwników idących po ścieżce, 3 typy wież (Laser, Spowalniająca, Działo), ulepszenia po kliknięciu, złoto, życia bazy i przycisk pauzy/przyspieszenia x2.",
+        },
+        ContractTemplate {
+            id: "c-ngame-invaders",
+            title: "Natywny Space Shooter",
+            category: "native-games",
+            department: "native-games",
+            native_stack: "Auto",
+            prompt: "Zbuduj prawdziwą natywną grę desktopową Space Shooter na Linuxa (sprawdź najpierw czy dostępny jest Blood UI, Rust/macroquad, C++ SDL2/Raylib lub Python Pygame/Tkinter i wybierz działający stos), z falami wrogów, strzelaniem, tarczą, punktacją, restartem i skryptem uruchamiającym run.sh.",
+        },
+        ContractTemplate {
+            id: "c-ngame-dungeon",
+            title: "Natywny Dungeon Roguelike",
+            category: "native-games",
+            department: "native-games",
+            native_stack: "Auto",
+            prompt: "Stwórz prawdziwą natywną grę desktopową Dungeon Roguelike z generowanym lochiem, ruchem gracza (WASD/strzałki), przeciwnikami, skarbami, HP i poziomami. Zapewnij kompilację / weryfikację uruchomienia oraz wykonywalny plik run.sh.",
+        },
+    ]
+
+    CompanyState {
+        company_name: "Agents Company 3D",
+        reputation: 100,
+        next_emp_seq: 6,
+        next_desk_seq: 11,
+        antigravity_connected: false,
+        antigravity_project_id: "",
+        rooms,
+        desks,
+        employees,
+        fired_recent: [],
+        projects: [],
+        contracts,
+    }
+}
+
+/// Checks if a desk is already occupied by an active employee.
+pub fn is_desk_occupied(state: CompanyState, desk_id: str) -> bool {
+    for emp in state.employees {
+        if emp.desk_id == desk_id {
+            return true
+        }
+    }
+    false
+}
+
+/// Hires a new employee at a vacant desk with the selected Antigravity model.
+pub fn hire_employee(mut state: CompanyState, req: HireRequest) -> Employee fails { HrError } {
+    let trimmed_name = req.name.trim()
+    if trimmed_name.is_empty() {
+        fail HrError.InvalidInput { message: "Podaj imię pracownika." }
+    }
+    if !is_valid_model(req.model_id) {
+        fail HrError.InvalidInput { message: "Nieznany model Antigravity: ${req.model_id}" }
+    }
+    let desk_idx = match find_desk_index(state, req.desk_id) {
+        .Some(i) => i,
+        .None => fail HrError.NotFound { message: "Nie znaleziono biurka: ${req.desk_id}" },
+    }
+    if is_desk_occupied(state, req.desk_id) {
+        fail HrError.Conflict { message: "To biurko jest już zajęte." }
+    }
+
+    let room_id = state.desks[desk_idx].room_id.clone()
+    let dept = match find_room_index(state, room_id) {
+        .Some(ri) => state.rooms[ri].department.clone(),
+        .None => "web",
+    }
+    let emp_id = "emp-${state.next_emp_seq}"
+    state.next_emp_seq += 1
+
+    let title = if req.title.trim().is_empty() {
+        match dept {
+            "ceo" => "Architekt & PM",
+            "web" => "Web Engineer",
+            "web-games" => "Web Game Developer",
+            "native-games" => "Native Engine Developer",
+            "qa" => "QA Engineer",
+            _ => "Software Engineer",
+        }
+    } else {
+        req.title.trim()
+    }
+
+    let avatar_color = if req.avatar_color.trim().is_empty() { "#f0c4a0" } else { req.avatar_color.trim() }
+    let shirt_color = if req.shirt_color.trim().is_empty() { "#3b82f6" } else { req.shirt_color.trim() }
+    let personality = if req.personality.trim().is_empty() {
+        "Skupiony, dokładny i nastawiony na dowożenie działających rozwiązań."
+    } else {
+        req.personality.trim()
+    }
+
+    let emp = Employee {
+        id: emp_id,
+        name: trimmed_name,
+        title,
+        department: dept.clone(),
+        desk_id: req.desk_id.clone(),
+        room_id,
+        model_id: req.model_id.clone(),
+        avatar_color,
+        shirt_color,
+        personality,
+        status: "idle",
+        status_text: "Cześć Szefie! Gotowy do pracy.",
+        active_tool: "",
+        active_conversation_id: "",
+        active_project_slug: "",
+        active_project_category: if dept == "web" || dept == "web-games" || dept == "native-games" { dept } else { "" },
+        total_steps: 0,
+        total_input_tokens: 0,
+        total_output_tokens: 0,
+        tasks_completed: 0,
+        chat: [
+            ChatTurn {
+                sender: "employee",
+                text: "Dzień dobry Szefie! Dziękuję za zatrudnienie. Czekam na pierwsze zadanie.",
+                timestamp_ms: 0,
+                conversation_id: "",
+                model_id: req.model_id.clone(),
+            },
+        ],
+    }
+
+    state.employees.push(emp.clone())
+    emp
+}
+
+/// Fires an employee, emits a FiredNotice for the 3D cardboard-box walkout,
+/// frees their desk, and returns conversation IDs to archive.
+pub fn fire_employee(mut state: CompanyState, emp_id: str, now_ms: u64) -> (Employee, Vec<str>) fails { HrError } {
+    let idx = match find_employee_index(state, emp_id) {
+        .Some(i) => i,
+        .None => fail HrError.NotFound { message: "Nie znaleziono pracownika: $emp_id" },
+    }
+    let removed = state.employees[idx].clone()
+    let kept: Vec<Employee> = []
+    for i in 0..state.employees.len() {
+        if i != idx {
+            kept.push(state.employees[i].clone())
+        }
+    }
+    state.employees = kept
+
+    let conv_ids: Vec<str> = []
+    if !removed.active_conversation_id.is_empty() {
+        conv_ids.push(removed.active_conversation_id.clone())
+    }
+    for turn in removed.chat {
+        if !turn.conversation_id.is_empty() && !conv_ids.contains(turn.conversation_id) {
+            conv_ids.push(turn.conversation_id.clone())
+        }
+    }
+
+    let notice = FiredNotice {
+        employee_id: removed.id.clone(),
+        name: removed.name.clone(),
+        desk_id: removed.desk_id.clone(),
+        room_id: removed.room_id.clone(),
+        avatar_color: removed.avatar_color.clone(),
+        shirt_color: removed.shirt_color.clone(),
+        farewell: "Zabieram rzeczy z biurka... Powodzenia Szefie!",
+        fired_at_ms: now_ms,
+    }
+    state.fired_recent.push(notice)
+    (removed, conv_ids)
+}
+
+/// Changes the Antigravity model assigned to an employee.
+pub fn set_employee_model(mut state: CompanyState, emp_id: str, model_id: str) fails { HrError } {
+    if !is_valid_model(model_id) {
+        fail HrError.InvalidInput { message: "Nieznany model Antigravity: $model_id" }
+    }
+    let idx = match find_employee_index(state, emp_id) {
+        .Some(i) => i,
+        .None => fail HrError.NotFound { message: "Nie znaleziono pracownika: $emp_id" },
+    }
+    state.employees[idx].model_id = model_id.clone()
+    let lbl = model_label(model_id)
+    state.employees[idx].chat.push(ChatTurn {
+        sender: "system",
+        text: "Szef przełączył model pracownika na: $lbl",
+        timestamp_ms: 0,
+        conversation_id: "",
+        model_id: model_id.clone(),
+    })
+}
+
+/// Drops fired notices older than `max_age_ms` so old walkout animations do not replay.
+pub fn prune_fired_recent(mut state: CompanyState, now_ms: u64, max_age_ms: u64) {
+    let kept: Vec<FiredNotice> = []
+    for notice in state.fired_recent {
+        if now_ms < notice.fired_at_ms || now_ms - notice.fired_at_ms <= max_age_ms {
+            kept.push(notice.clone())
+        }
+    }
+    state.fired_recent = kept
+}
+
+priv struct DeskSlot {
+    x: f64
+    z: f64
+    facing_y: f64
+}
+
+priv fn candidate_slots_for_room(room_id: str) -> Vec<DeskSlot> {
+    match room_id {
+        "ceo" => [
+            DeskSlot { x: -10.0, z: -7.5, facing_y: 0.0 },
+            DeskSlot { x: -14.0, z: -7.5, facing_y: 0.0 },
+            DeskSlot { x: -8.2, z: -5.3, facing_y: -1.5708 },
+            DeskSlot { x: -15.8, z: -5.3, facing_y: 1.5708 },
+        ],
+        "web" => [
+            DeskSlot { x: -2.0, z: -8.0, facing_y: 0.0 },
+            DeskSlot { x: 2.0, z: -8.0, facing_y: 0.0 },
+            DeskSlot { x: -3.6, z: -10.7, facing_y: 0.0 },
+            DeskSlot { x: 0.0, z: -10.7, facing_y: 0.0 },
+            DeskSlot { x: 3.6, z: -10.7, facing_y: 0.0 },
+            DeskSlot { x: -3.9, z: -5.4, facing_y: 1.5708 },
+            DeskSlot { x: 3.9, z: -5.4, facing_y: -1.5708 },
+        ],
+        "web-games" => [
+            DeskSlot { x: 9.0, z: -8.0, facing_y: 0.0 },
+            DeskSlot { x: 13.0, z: -8.0, facing_y: 0.0 },
+            DeskSlot { x: 8.4, z: -10.7, facing_y: 0.0 },
+            DeskSlot { x: 12.0, z: -10.7, facing_y: 0.0 },
+            DeskSlot { x: 15.6, z: -10.7, facing_y: 0.0 },
+            DeskSlot { x: 8.1, z: -5.4, facing_y: 1.5708 },
+            DeskSlot { x: 15.9, z: -5.4, facing_y: -1.5708 },
+        ],
+        "native-games" => [
+            DeskSlot { x: -13.0, z: 7.5, facing_y: 3.14159 },
+            DeskSlot { x: -9.0, z: 7.5, facing_y: 3.14159 },
+            DeskSlot { x: -12.4, z: 10.6, facing_y: 3.14159 },
+            DeskSlot { x: -8.5, z: 10.6, facing_y: 3.14159 },
+            DeskSlot { x: -15.6, z: 5.5, facing_y: 1.5708 },
+            DeskSlot { x: -8.1, z: 5.5, facing_y: -1.5708 },
+        ],
+        "qa" => [
+            DeskSlot { x: -2.0, z: 7.5, facing_y: 3.14159 },
+            DeskSlot { x: 2.0, z: 7.5, facing_y: 3.14159 },
+            DeskSlot { x: -3.6, z: 10.6, facing_y: 3.14159 },
+            DeskSlot { x: 0.0, z: 10.6, facing_y: 3.14159 },
+            DeskSlot { x: 3.6, z: 10.6, facing_y: 3.14159 },
+            DeskSlot { x: -3.9, z: 5.5, facing_y: 1.5708 },
+            DeskSlot { x: 3.9, z: 5.5, facing_y: -1.5708 },
+        ],
+        _ => [],
+    }
+}
+
+priv fn is_slot_free(state: CompanyState, room_id: str, x: f64, z: f64) -> bool {
+    for d in state.desks {
+        if d.room_id == room_id {
+            let dx = d.x - x
+            let dz = d.z - z
+            let dist_sq = dx * dx + dz * dz
+            if dist_sq < 3.2 {
+                return false
+            }
+        }
+    }
+    true
+}
+
+/// Adds a new desk into a chosen room using pre-surveyed 3D floor coordinates.
+pub fn add_desk(mut state: CompanyState, req: AddDeskRequest) -> DeskDef fails { HrError } {
+    let room_id = req.room_id.trim()
+    let room_idx = match find_room_index(state, room_id) {
+        .Some(i) => i,
+        .None => fail HrError.NotFound { message: "Nieznany pokój: $room_id" },
+    }
+    if room_id == "lounge" {
+        fail HrError.InvalidInput { message: "Lounge & Showroom to strefa relaksu i automatów — wybierz pokój produkcyjny!" }
+    }
+    let slots = candidate_slots_for_room(room_id)
+    let chosen: Option<DeskSlot> = .None
+    for s in slots {
+        if is_slot_free(state, room_id, s.x, s.z) {
+            chosen = .Some(DeskSlot { x: s.x, z: s.z, facing_y: s.facing_y })
+            break
+        }
+    }
+    let slot = match chosen {
+        .Some(s) => s,
+        .None => fail HrError.Conflict { message: "Ten pokój osiągnął maksymalną pojemność biurek!" },
+    }
+
+    if state.next_desk_seq < 11 {
+        state.next_desk_seq = 11
+    }
+    let seq = state.next_desk_seq
+    loop {
+        let candidate_id = "desk-custom-$seq"
+        if find_desk_index(state, candidate_id) is .None {
+            state.next_desk_seq = seq + 1
+            let room_count: u64 = 1
+            for d in state.desks {
+                if d.room_id == room_id {
+                    room_count += 1
+                }
+            }
+            let room_name = state.rooms[room_idx].name.clone()
+            let label = if req.label.trim().is_empty() {
+                "$room_name #$room_count"
+            } else {
+                req.label.trim()
+            }
+            let desk = DeskDef {
+                id: candidate_id,
+                room_id: room_id.clone(),
+                label,
+                x: slot.x,
+                z: slot.z,
+                facing_y: slot.facing_y,
+            }
+            state.desks.push(desk.clone())
+            return desk
+        }
+        seq += 1
+    }
+}
+
+/// Removes an unoccupied desk from the office.
+pub fn remove_desk(mut state: CompanyState, desk_id: str) -> DeskDef fails { HrError } {
+    let idx = match find_desk_index(state, desk_id) {
+        .Some(i) => i,
+        .None => fail HrError.NotFound { message: "Nie znaleziono biurka: $desk_id" },
+    }
+    if is_desk_occupied(state, desk_id) {
+        fail HrError.Conflict { message: "Nie można usunąć zajętego biurka — najpierw zwolnij lub przenieś pracownika." }
+    }
+    let removed = state.desks[idx].clone()
+    let kept: Vec<DeskDef> = []
+    for i in 0..state.desks.len() {
+        if i != idx {
+            kept.push(state.desks[i].clone())
+        }
+    }
+    state.desks = kept
+    removed
+}

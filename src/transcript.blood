@@ -1,0 +1,121 @@
+namespace agents_company
+
+/// Compact live telemetry extracted from an Antigravity conversation's transcript.jsonl.
+@derive(Eq, Show)
+pub struct TranscriptSnapshot {
+    pub step_count: u64
+    pub input_tokens: u64
+    pub output_tokens: u64
+    pub last_tool: str
+    pub last_reply: str
+    pub last_type: str
+}
+
+/// Parses transcript.jsonl content string (pure, testable without disk).
+pub fn parse_transcript_jsonl(raw: str) -> TranscriptSnapshot {
+    let snap = TranscriptSnapshot {
+        step_count: 0,
+        input_tokens: 0,
+        output_tokens: 0,
+        last_tool: "",
+        last_reply: "",
+        last_type: "",
+    }
+    let lines = raw.lines()
+    for line in lines {
+        let trimmed = line.trim()
+        if trimmed.is_empty() {
+            continue
+        }
+        let bytes = std.bytes.of_str(trimmed)
+        let c = std.json.Cursor.new(bytes)
+        let kind = (try c.str_or("type", "")).ok() ?? ""
+        if kind.is_empty() {
+            continue
+        }
+        snap.last_type = kind.clone()
+        snap.step_count += 1
+        if (try c.opt_u64("input_tokens")).ok() is .Some(opt_in) {
+            if opt_in is .Some(v) {
+                snap.input_tokens += v
+            }
+        }
+        if (try c.opt_u64("output_tokens")).ok() is .Some(opt_out) {
+            if opt_out is .Some(v) {
+                snap.output_tokens += v
+            }
+        }
+        if kind == "PLANNER_RESPONSE" {
+            if (try c.opt_field("tool_calls")).ok() is .Some(opt_tc) {
+                if opt_tc is .Some(tc) {
+                    let arr = tc
+                    loop {
+                        let next_item = (try arr.next_elem()).ok() ?? .None
+                        let .Some(item) = next_item else { break }
+                        if (try item.opt_str("name")).ok() is .Some(opt_name) {
+                            if opt_name is .Some(tool_name) {
+                                if !tool_name.is_empty() {
+                                    snap.last_tool = tool_name
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (try c.opt_str("content")).ok() is .Some(opt_content) {
+                if opt_content is .Some(text) {
+                    if !text.trim().is_empty() {
+                        snap.last_reply = text.trim()
+                    }
+                }
+            }
+        }
+    }
+    snap
+}
+
+/// Reads transcript.jsonl for a given conversation ID from the Antigravity brain directory.
+pub fn read_transcript_snapshot(brain_dir: str, conv_id: str) -> TranscriptSnapshot needs { std.sys.Fs } {
+    if brain_dir.is_empty() || conv_id.is_empty() {
+        return TranscriptSnapshot {
+            step_count: 0,
+            input_tokens: 0,
+            output_tokens: 0,
+            last_tool: "",
+            last_reply: "",
+            last_type: "",
+        }
+    }
+    let path = "$brain_dir/$conv_id/.system_generated/logs/transcript.jsonl"
+    let raw = try {
+        std.sys.Fs.read_text(path)?
+    } catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => return TranscriptSnapshot {
+            step_count: 0,
+            input_tokens: 0,
+            output_tokens: 0,
+            last_tool: "",
+            last_reply: "",
+            last_type: "",
+        },
+    }
+    parse_transcript_jsonl(raw)
+}
+
+/// Maps Antigravity runState + latest tool call to a 3D animation status and Polish bubble text.
+pub fn map_activity_status(run_state: str, snap: TranscriptSnapshot) -> (str, str) {
+    if run_state == "RUN_STATE_RUNNING" {
+        match snap.last_tool {
+            "write_file" => ("coding", "Tworzy pliki projektu..."),
+            "edit_file" => ("coding", "Edytuje i poprawia kod..."),
+            "run_command" => ("terminal", "Kompiluje i testuje..."),
+            "search_web" => ("research", "Sprawdza dokumentację..."),
+            "read_file" => ("research", "Czyta kod projektu..."),
+            _ => ("thinking", "Planuje rozwiązanie..."),
+        }
+    } else if run_state == "RUN_STATE_CANCELLING" {
+        ("idle", "Przerywam zadanie...")
+    } else {
+        ("done", "Gotowe! Podejdź sprawdzić.")
+    }
+}

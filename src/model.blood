@@ -1,0 +1,223 @@
+namespace agents_company
+
+/// Office room definition used by both the backend and the 3D scene.
+@derive(std.Json, Eq, Show)
+pub struct RoomDef {
+    pub id: str
+    pub name: str
+    pub department: str
+    pub color: str
+    pub description: str
+}
+
+/// Physical desk coordinate in the 3D office floor plan.
+@derive(std.Json)
+pub struct DeskDef {
+    pub id: str
+    pub room_id: str
+    pub label: str
+    pub x: f64
+    pub z: f64
+    pub facing_y: f64
+}
+
+/// One message in the persistent 1-on-1 Boss <-> Employee dialog.
+@derive(std.Json, Eq, Show)
+pub struct ChatTurn {
+    pub sender: str
+    pub text: str
+    pub timestamp_ms: u64
+    pub conversation_id: str
+    pub model_id: str
+}
+
+/// An AI employee sitting at a desk in the 3D office.
+@derive(std.Json, Eq, Show)
+pub struct Employee {
+    pub id: str
+    pub name: str
+    pub title: str
+    pub department: str
+    pub desk_id: str
+    pub room_id: str
+    pub model_id: str
+    pub avatar_color: str
+    pub shirt_color: str
+    pub personality: str
+    pub status: str
+    pub status_text: str
+    pub active_tool: str
+    pub active_conversation_id: str
+    pub active_project_slug: str
+    pub active_project_category: str
+    pub total_steps: u64
+    pub total_input_tokens: u64
+    pub total_output_tokens: u64
+    pub tasks_completed: u64
+    pub chat: Vec<ChatTurn>
+}
+
+/// Recent firing event driving the 3D cardboard-box walkout animation.
+@derive(std.Json, Eq, Show)
+pub struct FiredNotice {
+    pub employee_id: str
+    pub name: str
+    pub desk_id: str
+    pub room_id: str
+    pub avatar_color: str
+    pub shirt_color: str
+    pub farewell: str
+    pub fired_at_ms: u64
+}
+
+/// A real project directory created by employees under projects/<category>/<slug>.
+@derive(std.Json, Eq, Show)
+pub struct ProjectInfo {
+    pub slug: str
+    pub category: str
+    pub title: str
+    pub path: str
+    pub has_index_html: bool
+    pub has_run_sh: bool
+    pub native_stack: str
+    pub files: Vec<str>
+    pub assigned_employee_id: str
+    pub last_conversation_id: str
+    pub preview_url: str
+    pub launch_status: str
+}
+
+/// Ready-to-assign contract template shown on the CEO Laptop / Showroom board.
+@derive(std.Json, Eq, Show)
+pub struct ContractTemplate {
+    pub id: str
+    pub title: str
+    pub category: str
+    pub department: str
+    pub native_stack: str
+    pub prompt: str
+}
+
+/// Root persisted and broadcast state of the 3D office simulation.
+@derive(std.Json)
+pub struct CompanyState {
+    pub company_name: str
+    pub reputation: u64
+    pub next_emp_seq: u64
+    pub next_desk_seq: u64 = 11
+    pub antigravity_connected: bool
+    pub antigravity_project_id: str
+    pub rooms: Vec<RoomDef>
+    pub desks: Vec<DeskDef>
+    pub employees: Vec<Employee>
+    pub fired_recent: Vec<FiredNotice>
+    pub projects: Vec<ProjectInfo>
+    pub contracts: Vec<ContractTemplate>
+}
+
+/// Request payload for adding a new desk in a department room from the Boss's Laptop.
+@derive(std.Json, Eq, Show)
+pub struct AddDeskRequest {
+    pub room_id: str
+    pub label: str = ""
+}
+
+/// Request payload for hiring a new employee at a vacant desk.
+@derive(std.Json, Eq, Show)
+pub struct HireRequest {
+    pub name: str
+    pub title: str
+    pub desk_id: str
+    pub model_id: str
+    pub avatar_color: str = "#f0c4a0"
+    pub shirt_color: str = "#3b82f6"
+    pub personality: str = "Konkretny, pomocny i nastawiony na jakość."
+}
+
+/// Request payload for switching an employee's Antigravity model.
+@derive(std.Json, Eq, Show)
+pub struct ChangeModelRequest {
+    pub model_id: str
+}
+
+/// Request payload for Boss <-> Employee 1-on-1 dialog / task or feedback.
+@derive(std.Json, Eq, Show)
+pub struct TalkRequest {
+    pub message: str
+    pub project_slug: str = ""
+    pub project_title: str = ""
+    pub native_stack: str = "Auto"
+    pub is_new_project: bool = false
+}
+
+/// Request payload for dispatching a project to the QA & Build Lab.
+@derive(std.Json, Eq, Show)
+pub struct QaRequest {
+    pub category: str
+    pub notes: str = ""
+    pub employee_id: str = ""
+}
+
+/// Request payload for launching a native desktop game.
+@derive(std.Json, Eq, Show)
+pub struct LaunchRequest {
+    pub category: str = "native-games"
+}
+
+/// Generic JSON API action response.
+@derive(std.Json, Eq, Show)
+pub struct ApiOk {
+    pub ok: bool
+    pub message: str
+    pub conversation_id: str = ""
+    pub employee_id: str = ""
+    pub project_slug: str = ""
+}
+
+/// Error returned by HR operations (hire, fire, model change).
+@derive(Eq, Show)
+pub enum HrError {
+    NotFound { message: str }
+    InvalidInput { message: str }
+    Conflict { message: str }
+}
+
+/// Finds an employee's index by ID.
+pub fn find_employee_index(state: CompanyState, emp_id: str) -> Option<u64> {
+    for i in 0..state.employees.len() {
+        if state.employees[i].id == emp_id {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+/// Finds a desk's index by ID.
+pub fn find_desk_index(state: CompanyState, desk_id: str) -> Option<u64> {
+    for i in 0..state.desks.len() {
+        if state.desks[i].id == desk_id {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+/// Finds a room's index by ID.
+pub fn find_room_index(state: CompanyState, room_id: str) -> Option<u64> {
+    for i in 0..state.rooms.len() {
+        if state.rooms[i].id == room_id {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+/// Returns the default project category for a given department/room.
+pub fn category_for_department(dept: str) -> str {
+    match dept {
+        "web" => "web",
+        "web-games" => "web-games",
+        "native-games" => "native-games",
+        _ => "web",
+    }
+}

@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Agents Company 3D — Symulator Szefa AI</title>
+  <link rel="stylesheet" href="/ui/style.css" />
+</head>
+<body>
+  <div id="canvas-wrap"></div>
+  <div id="labels-layer"></div>
+
+  <!-- First-Person Crosshair -->
+  <div id="fpp-crosshair" class="fpp-crosshair" aria-hidden="true"></div>
+
+  <!-- Top HUD -->
+  <header class="hud-top">
+    <div class="hud-brand">
+      <div class="brand-dot"></div>
+      <div>
+        <div class="brand-title">Agents Company <span>3D</span></div>
+        <div class="brand-sub" id="hud-sub">Tryb FPP • Kliknij w ekran aby rozglądać się myszką</div>
+      </div>
+    </div>
+
+    <div class="hud-stats">
+      <div class="stat-pill" id="agy-pill">
+        <span class="dot"></span>
+        <span id="agy-text">Łączenie…</span>
+      </div>
+      <div class="stat-pill">Reputacja: <strong id="stat-rep">100</strong></div>
+      <div class="stat-pill">Zespół: <strong id="stat-team">5/10</strong></div>
+      <div class="stat-pill">Aktywni: <strong id="stat-active">0</strong></div>
+      <div class="stat-pill">Projekty: <strong id="stat-projects">0</strong></div>
+    </div>
+
+    <div class="hud-actions">
+      <button class="btn btn-gold" id="btn-showroom" title="Laptop Szefa / Biurka / Projekty / Kontrakty">💻 Laptop Szefa</button>
+      <button class="btn" id="btn-add-desk" title="Rozbuduj biuro — dodaj nowe biurka">+ Biurka</button>
+      <button class="btn" id="btn-hire" title="Zatrudnij nowego pracownika">Zatrudnij</button>
+      <button class="btn" id="btn-camera" title="Przełącz kamerę: FPP / TPP / Góra (Tab)">Kamera: FPP</button>
+      <button class="btn" id="btn-sound" title="Dźwięki SFX">Dźwięk: ON</button>
+      <button class="btn btn-ghost" id="btn-help" title="Pomoc sterowania">?</button>
+    </div>
+  </header>
+
+  <!-- Minimap / room quick jump -->
+  <nav class="room-bar" id="room-bar">
+    <button class="room-chip" data-room="ceo"><i style="background:#eab308"></i>CEO / PM</button>
+    <button class="room-chip" data-room="web"><i style="background:#06b6d4"></i>Web Dev</button>
+    <button class="room-chip" data-room="web-games"><i style="background:#ec4899"></i>Web Arcade</button>
+    <button class="room-chip" data-room="native-games"><i style="background:#10b981"></i>Native Game Engine</button>
+    <button class="room-chip" data-room="qa"><i style="background:#f59e0b"></i>QA Lab</button>
+    <button class="room-chip" data-room="lounge"><i style="background:#f97316"></i>Lounge &amp; Showroom</button>
+  </nav>
+
+  <!-- Proximity interaction prompt -->
+  <div class="interact-prompt hidden" id="interact-prompt">
+    <span class="key-badge">E</span>
+    <span id="interact-text">Porozmawiaj</span>
+  </div>
+
+  <!-- Toast notifications -->
+  <div class="toast-container" id="toast-container"></div>
+
+  <!-- 1-on-1 Boss <-> Employee Dialog Drawer -->
+  <aside class="drawer hidden" id="talk-drawer">
+    <div class="drawer-head">
+      <div class="emp-header">
+        <div class="emp-avatar" id="td-avatar">M</div>
+        <div>
+          <h2 id="td-name">Pracownik</h2>
+          <div class="emp-meta">
+            <span id="td-title">Stanowisko</span>
+            <span class="badge-dept" id="td-dept">Dział</span>
+          </div>
+        </div>
+      </div>
+      <button class="icon-btn" id="td-close" aria-label="Zamknij">✕</button>
+    </div>
+
+    <div class="drawer-toolbar">
+      <div class="status-row">
+        <span class="status-pill" id="td-status">Bezczynny</span>
+        <span class="tiny-meta" id="td-stats">0 kroków • 0 tok</span>
+      </div>
+      <div class="hr-row">
+        <label class="field-inline">
+          <span>Model:</span>
+          <select id="td-model"></select>
+        </label>
+        <button class="btn btn-danger btn-sm" id="td-fire">Zwolnij pracownika</button>
+      </div>
+    </div>
+
+    <div class="project-bar">
+      <div class="project-row">
+        <label class="field-inline grow">
+          <span>Projekt:</span>
+          <select id="td-project"></select>
+        </label>
+        <label class="toggle-chip">
+          <input type="checkbox" id="td-new-toggle" />
+          Nowy
+        </label>
+      </div>
+      <div class="project-new-fields hidden" id="td-new-fields">
+        <input type="text" id="td-new-title" placeholder="Nazwa projektu (np. Space Shooter Native)" />
+        <select id="td-native-stack" class="hidden">
+          <option value="Auto">Silnik: Auto (wykryj zainstalowany)</option>
+          <option value="Blood Native UI">Blood Native (ui / ui.app)</option>
+          <option value="Rust (macroquad / SDL2)">Rust (macroquad / SDL2)</option>
+          <option value="C++ (SDL2 / Raylib)">C++ (SDL2 / Raylib)</option>
+          <option value="Python (pygame / tkinter)">Python (pygame / tkinter)</option>
+        </select>
+      </div>
+      <div class="project-actions" id="td-project-actions"></div>
+    </div>
+
+    <div class="chat-log" id="td-chat"></div>
+
+    <div class="quick-chips" id="td-chips">
+      <button class="chip" data-text="Popraw znalezione błędy i upewnij się, że wszystko działa bez ostrzeżeń.">Popraw błędy</button>
+      <button class="chip" data-text="Ulepsz grafikę, animacje i ogólny wygląd — dodaj więcej efektu WOW.">Ulepsz grafikę</button>
+      <button class="chip" data-text="Zoptymalizuj wydajność i uporządkuj kod projektu.">Zoptymalizuj</button>
+      <button class="chip" data-text="Napisz mi krótko, co dokładnie teraz mamy i co warto jeszcze dodać.">Status</button>
+    </div>
+
+    <form class="chat-input-form" id="td-form">
+      <textarea id="td-input" rows="2" placeholder="Powiedz pracownikowi, co ma zbudować lub poprawić… (Enter wysyła, Shift+Enter nowa linia)"></textarea>
+      <button type="submit" class="btn btn-gold" id="td-send">Wyślij</button>
+    </form>
+  </aside>
+
+  <!-- Hire Employee Modal -->
+  <div class="modal-backdrop hidden" id="hire-modal">
+    <div class="modal">
+      <div class="modal-head">
+        <h2>Zatrudnij nowego pracownika</h2>
+        <button class="icon-btn" id="hire-close">✕</button>
+      </div>
+      <form id="hire-form" class="form-stack">
+        <div class="form-grid">
+          <label>
+            <span>Imię</span>
+            <input type="text" id="hire-name" required placeholder="np. Kacper" />
+          </label>
+          <label>
+            <span>Stanowisko</span>
+            <input type="text" id="hire-title" placeholder="np. Engine Programmer" />
+          </label>
+        </div>
+        <label>
+          <span>Wolne biurko (pokój)</span>
+          <select id="hire-desk" required></select>
+        </label>
+        <label>
+          <span>Model Antigravity (mózg i poziom myślenia)</span>
+          <select id="hire-model" required></select>
+        </label>
+        <div class="form-grid">
+          <label>
+            <span>Kolor skóry</span>
+            <input type="color" id="hire-skin" value="#ecc19c" />
+          </label>
+          <label>
+            <span>Kolor koszuli / działu</span>
+            <input type="color" id="hire-shirt" value="#10b981" />
+          </label>
+        </div>
+        <label>
+          <span>Osobowość i styl pracy</span>
+          <input type="text" id="hire-personality" value="Konkretny, dba o detale i szybko poprawia uwagi Szefa." />
+        </label>
+        <div class="modal-foot">
+          <button type="button" class="btn" id="hire-cancel">Anuluj</button>
+          <button type="submit" class="btn btn-gold">Zatrudnij i posadź przy biurku</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Boss Laptop / Showroom Modal -->
+  <div class="modal-backdrop hidden" id="showroom-modal">
+    <div class="modal modal-wide">
+      <div class="modal-head">
+        <h2>💻 Laptop Szefa — Rozbudowa Biura, Projekty, Kontrakty &amp; Kadry</h2>
+        <button class="icon-btn" id="showroom-close">✕</button>
+      </div>
+      <div class="tabs">
+        <button class="tab active" data-tab="desks">Biurka i Rozbudowa (<span id="tab-desk-count">10</span>)</button>
+        <button class="tab" data-tab="projects">Projekty i Gry (<span id="tab-proj-count">0</span>)</button>
+        <button class="tab" data-tab="contracts">Tablica Kontraktów</button>
+        <button class="tab" data-tab="team">Kadry (HR)</button>
+      </div>
+      <div class="tab-panel" id="tab-desks"></div>
+      <div class="tab-panel hidden" id="tab-projects"></div>
+      <div class="tab-panel hidden" id="tab-contracts"></div>
+      <div class="tab-panel hidden" id="tab-team"></div>
+    </div>
+  </div>
+
+  <!-- Live Web Preview Modal -->
+  <div class="modal-backdrop hidden" id="preview-modal">
+    <div class="modal modal-preview">
+      <div class="modal-head">
+        <h2 id="preview-title">Podgląd projektu</h2>
+        <div class="preview-head-actions">
+          <a class="btn btn-sm" id="preview-newtab" target="_blank" rel="noopener">Nowa karta ↗</a>
+          <button class="icon-btn" id="preview-close">✕</button>
+        </div>
+      </div>
+      <iframe id="preview-iframe" title="Podgląd projektu" sandbox="allow-scripts allow-same-origin allow-forms allow-pointer-lock"></iframe>
+    </div>
+  </div>
+
+  <!-- Controls Help Modal -->
+  <div class="modal-backdrop hidden" id="help-modal">
+    <div class="modal">
+      <div class="modal-head">
+        <h2>Sterowanie Szefa w Symulatorze 3D</h2>
+        <button class="icon-btn" id="help-close">✕</button>
+      </div>
+      <div class="help-list">
+        <div><span class="key-badge">Klik</span> w ekran 3D (FPP) — aktywuj rozglądanie się myszką jak w grze FPP (<span class="key-badge">Esc</span> uwalnia kursor)</div>
+        <div><span class="key-badge">WASD</span> — chodzenie Szefem (przód / tył / boki)</div>
+        <div><span class="key-badge">E</span> lub <span class="key-badge">Klik</span> na cel — rozmowa z pracownikiem / Laptop Szefa / zatrudnienie / ekspres do kawy</div>
+        <div><span class="key-badge">Tab</span> — zmiana kamery: <strong>FPP (Oczy Szefa)</strong> → <strong>TPP (Zza pleców)</strong> → <strong>Widok z góry</strong></div>
+        <div><span class="key-badge">Strzałki</span> lub <span class="key-badge">Q</span> / <span class="key-badge">R</span> — obrót kamery bez blokady kursora</div>
+      </div>
+      <p class="help-note">
+        Na swoim biurku w <strong>Gabinecie Szefa</strong> (lub pod przyciskiem <strong>💻 Laptop Szefa</strong>) możesz <strong>dokupować i dostawiać nowe biurka</strong> w każdym pokoju oraz zatrudniać na nie kolejnych agentów!
+      </p>
+    </div>
+  </div>
+
+  <!-- Fire Confirmation Modal -->
+  <div class="modal-backdrop hidden" id="fire-modal">
+    <div class="modal modal-sm">
+      <div class="modal-head">
+        <h2 id="fire-modal-title">Zwolnić pracownika?</h2>
+        <button class="icon-btn" id="fire-close">✕</button>
+      </div>
+      <p id="fire-modal-desc" class="help-note">
+        Pracownik spakuje rzeczy do kartonu, wyjdzie głównymi drzwiami z biura, a jego wątki w Antigravity zostaną zarchiwizowane. Pliki projektów na dysku pozostaną bezpieczne.
+      </p>
+      <div class="modal-foot">
+        <button class="btn" id="fire-cancel">Zostaw w zespole</button>
+        <button class="btn btn-danger" id="fire-confirm">Tak, zwolnij</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/ui/app.js"></script>
+</body>
+</html>

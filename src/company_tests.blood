@@ -1,0 +1,179 @@
+namespace agents_company
+
+test "model catalog exposes Neon, Carbon, Helium, Hydrogen and Orchestrator" {
+    let items = model_catalog()
+    assert items.len() >= 16
+    assert is_valid_model("gemini-pro-orchestrator")
+    assert is_valid_model("gemini-4-neon-high")
+    assert is_valid_model("gemini-4-neon-xhigh")
+    assert is_valid_model("gemini-4-carbon-medium")
+    assert is_valid_model("gemini-helium-high")
+    assert is_valid_model("gemini-4-hydrogen-high")
+    assert !is_valid_model("nonexistent-model-xyz")
+}
+
+test "HR lifecycle: default office, hire, reject occupied, switch model, fire" {
+    let state = default_company_state()
+    assert state.rooms.len() == 6
+    assert state.desks.len() == 10
+    assert state.employees.len() == 5
+
+    // Hiring on an occupied desk fails with Conflict
+    let bad = try hire_employee(mut state, HireRequest {
+        name: "Duplikat",
+        title: "Web Dev",
+        desk_id: "desk-web-1",
+        model_id: "gemini-helium-high",
+    })
+    assert bad is .Err(HrError.Conflict { .. })
+
+    // Hiring on a vacant desk succeeds
+    let hired = hire_employee(mut state, HireRequest {
+        name: "Bartek",
+        title: "Senior WebGL",
+        desk_id: "desk-wgame-2",
+        model_id: "gemini-4-neon-medium",
+    })?
+    assert hired.name == "Bartek"
+    assert state.employees.len() == 6
+
+    // Switch model
+    set_employee_model(mut state, hired.id, "gemini-4-carbon-high")?
+    let b_idx = find_employee_index(state, hired.id)
+    assert b_idx is .Some(i) && state.employees[i].model_id == "gemini-4-carbon-high"
+
+    // Fire employee frees desk and creates FiredNotice
+    let (removed, _cids) = fire_employee(mut state, hired.id, 1000)?
+    assert removed.id == hired.id
+    assert state.employees.len() == 5
+    assert state.fired_recent.len() == 1
+    assert !is_desk_occupied(state, "desk-wgame-2")
+
+    // Pruning drops old walkout notices
+    prune_fired_recent(mut state, 20_000, 15_000)
+    assert state.fired_recent.len() == 0
+
+    // Adding desks in rooms and rejecting lounge or removal of occupied desk
+    let added = add_desk(mut state, AddDeskRequest { room_id: "native-games", label: "Silnik #3" })?
+    assert added.room_id == "native-games"
+    assert state.desks.len() == 11
+
+    let bad_lounge = try add_desk(mut state, AddDeskRequest { room_id: "lounge", label: "" })
+    assert bad_lounge is .Err(HrError.InvalidInput { .. })
+
+    let bad_remove_occ = try remove_desk(mut state, "desk-ngame-1")
+    assert bad_remove_occ is .Err(HrError.Conflict { .. })
+
+    let removed_desk = remove_desk(mut state, added.id)?
+    assert removed_desk.id == added.id
+    assert state.desks.len() == 10
+}
+
+test "projects path sanitization blocks traversal" {
+    assert sanitize_slug("Neon Snake 2D!") == "neon-snake-2d"
+    assert sanitize_slug("___") == "projekt"
+    assert (try safe_resolve_static("/tmp/proj", "js/app.js")) is .Ok(_)
+    assert (try safe_resolve_static("/tmp/proj", "../secret.txt")) is .Err(BadPath { .. })
+    assert (try safe_resolve_static("/tmp/proj", "a/../../etc/passwd")) is .Err(BadPath { .. })
+    assert (try safe_resolve_static("/tmp/proj", "foo\\bar")) is .Err(BadPath { .. })
+}
+
+test "transcript parser extracts tool calls, tokens and Polish final reply" {
+    let sample = """
+        {"type":"USER_INPUT","step_index":1}
+        {"type":"PLANNER_RESPONSE","step_index":2,"input_tokens":120,"output_tokens":45,"tool_calls":[{"name":"write_file"}]}
+        {"type":"PLANNER_RESPONSE","step_index":3,"input_tokens":200,"output_tokens":80,"content":"Szefie, gotowe! Gra działa i ma run.sh."}
+        """
+    let snap = parse_transcript_jsonl(sample)
+    assert snap.step_count == 3
+    assert snap.input_tokens == 320
+    assert snap.output_tokens == 125
+    assert snap.last_tool == "write_file"
+    assert snap.last_reply.contains("Szefie, gotowe!")
+    let (st, _txt) = map_activity_status("RUN_STATE_RUNNING", snap)
+    assert st == "coding"
+}
+
+test "HTTP API end-to-end with MemFs and stubbed ConversationService" {
+    provide {
+        std.sys.MemFs,
+        std.sys.Clock.Fixed,
+        std.sys.SystemProcess,
+        http.Client.Stub(http.ClientStubConfig.empty()),
+    } {
+        http.ClientStubCtrl.on_post(
+            "/product.v1.ConversationService/CreateConversation",
+            200,
+            "{\"conversation\":{\"id\":\"conv-test-123\"}}",
+        )
+        http.ClientStubCtrl.on_post(
+            "/product.v1.ConversationService/UpdateConversation",
+            200,
+            "{\"conversation\":{\"id\":\"conv-test-123\"}}",
+        )
+        let agy = AgyConfig {
+            ls_address: "127.0.0.1:9999",
+            csrf_token: "test-token",
+            project_id: "proj-1",
+            brain_dir: "/tmp/nonexistent-brain",
+        }
+        let rt = init_runtime("/workspace", agy)
+        let shared = std.sync.Shared.new_mutex(move rt)
+        defer std.sync.Shared.release_mutex(move shared)
+
+        provide { OfficeApp(shared) } {
+            // GET /api/state
+            let r_state = http.call_req(http.TestReq.get("/api/state"))
+            assert r_state.status == 200
+            let st = r_state.json<CompanyState>()?
+            assert st.employees.len() == 5
+            assert st.antigravity_connected
+
+            // GET /api/models
+            let r_models = http.call_req(http.TestReq.get("/api/models"))
+            assert r_models.status == 200
+            let models = r_models.json<Vec<ModelOption>>()?
+            assert models.len() >= 16
+
+            // POST /api/employees/hire
+            let hire_req = http.TestReq.post("/api/employees/hire").json<HireRequest>(HireRequest {
+                name: "Ola",
+                title: "Native Dev",
+                desk_id: "desk-ngame-2",
+                model_id: "gemini-4-neon-high",
+            })
+            let r_hire = http.call_req(hire_req)
+            assert r_hire.status == 200
+            let hired = r_hire.json<ApiOk>()?
+            assert hired.ok
+
+            // POST /api/employees/{id}/talk
+            let talk_req = http.TestReq.post("/api/employees/${hired.employee_id}/talk").json<TalkRequest>(TalkRequest {
+                message: "Zrób natywną grę Arkanoid",
+                project_title: "Arkanoid Native",
+                native_stack: "Auto",
+                is_new_project: true,
+            })
+            let r_talk = http.call_req(talk_req)
+            assert r_talk.status == 200
+            let talk_res = r_talk.json<ApiOk>()?
+            assert talk_res.conversation_id == "conv-test-123"
+
+            // POST /api/employees/{id}/fire
+            let r_fire = http.call_req(http.TestReq.post("/api/employees/${hired.employee_id}/fire"))
+            assert r_fire.status == 200
+            let fire_res = r_fire.json<ApiOk>()?
+            assert fire_res.ok
+
+            // POST /api/desks/add
+            let add_desk_req = http.TestReq.post("/api/desks/add").json<AddDeskRequest>(AddDeskRequest {
+                room_id: "web",
+                label: "Web #3",
+            })
+            let r_add_desk = http.call_req(add_desk_req)
+            assert r_add_desk.status == 200
+            let st_after_desk = http.call_req(http.TestReq.get("/api/state")).json<CompanyState>()?
+            assert st_after_desk.desks.len() == 11
+        }
+    }
+}

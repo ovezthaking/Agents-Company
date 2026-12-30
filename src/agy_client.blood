@@ -1,0 +1,165 @@
+namespace agents_company
+
+/// Connection settings for the local Antigravity ConversationService.
+@derive(Eq, Show)
+pub struct AgyConfig {
+    pub ls_address: str
+    pub csrf_token: str
+    pub project_id: str
+    pub brain_dir: str
+}
+
+/// Live status read from GetConversation.
+@derive(Eq, Show)
+pub struct ConvStatus {
+    pub run_state: str
+    pub summary: str
+}
+
+/// Errors raised while talking to Antigravity ConversationService.
+@derive(Eq, Show)
+pub enum AgyError {
+    NotConfigured { message: str }
+    Http { status: u16, message: str }
+    Transport { message: str }
+    BadResponse { message: str }
+}
+
+@derive(std.Json)
+priv struct AgyPromptPart {
+    text: str
+}
+
+@derive(std.Json)
+priv struct CreateConvBody {
+    title: str
+    model: str
+    tags: Vec<str>
+    prompt: Vec<AgyPromptPart>
+    @std.Json(omit_empty)
+    projectId: str = ""
+}
+
+@derive(std.Json)
+priv struct ConvIdBody {
+    conversationId: str
+}
+
+@derive(std.Json, Copy)
+priv struct ArchiveAnnotations {
+    archived: bool
+}
+
+@derive(std.Json)
+priv struct ArchiveConvBody {
+    conversationId: str
+    annotations: ArchiveAnnotations
+}
+
+/// Loads local Antigravity connection settings from environment variables.
+pub fn load_agy_config() -> AgyConfig needs { std.sys.Env } {
+    let ls_address = std.sys.Env.var("ANTIGRAVITY_LS_ADDRESS") ?? ""
+    let csrf_token = std.sys.Env.var("ANTIGRAVITY_CSRF_TOKEN") ?? ""
+    let project_id = std.sys.Env.var("ANTIGRAVITY_PROJECT_ID") ?? ""
+    let home = std.sys.Env.var("HOME") ?? ""
+    let brain_dir = if home.is_empty() { "" } else { "$home/.gemini/antigravity/brain" }
+    AgyConfig {
+        ls_address: ls_address.trim(),
+        csrf_token: csrf_token.trim(),
+        project_id: project_id.trim(),
+        brain_dir,
+    }
+}
+
+/// Returns true when ANTIGRAVITY_LS_ADDRESS and ANTIGRAVITY_CSRF_TOKEN are both configured.
+pub fn agy_is_configured(cfg: AgyConfig) -> bool {
+    !cfg.ls_address.is_empty() && !cfg.csrf_token.is_empty()
+}
+
+priv fn agy_endpoint(cfg: AgyConfig, method: str) -> str {
+    "http://${cfg.ls_address}/product.v1.ConversationService/$method"
+}
+
+priv fn agy_post_json(cfg: AgyConfig, method: str, json_body: str) -> str needs { http.Client } fails { AgyError } {
+    if !agy_is_configured(cfg) {
+        fail AgyError.NotConfigured { message: "Brak ANTIGRAVITY_LS_ADDRESS lub ANTIGRAVITY_CSRF_TOKEN w środowisku." }
+    }
+    let url = agy_endpoint(cfg, method)
+    let timeout = http.ClientTimeout { connect_ms: 5_000, headers_ms: 15_000, total_ms: 20_000, idle_ms: 15_000 }
+    let req = try {
+        http.ClientRequest.post(url)
+            .with_header("Content-Type", "application/json")?
+            .with_header("Connect-Protocol-Version", "1")?
+            .with_header("x-antigravity-csrf-token", cfg.csrf_token)?
+            .with_json_body(json_body)
+            .with_timeout(timeout)
+    } catch {
+        _ => fail AgyError.Transport { message: "Nieprawidłowy nagłówek CSRF lub Content-Type." },
+    }
+    let resp = try {
+        http.Client.execute(req)?
+    } catch {
+        err => fail AgyError.Transport { message: err.describe() },
+    }
+    let body = try {
+        resp.text()?
+    } catch {
+        err => fail AgyError.BadResponse { message: err.describe() },
+    }
+    if !resp.is_ok() {
+        fail AgyError.Http { status: resp.status, message: body }
+    }
+    body
+}
+
+/// Starts a real Antigravity agent conversation with the specified model and initial prompt.
+pub fn create_conversation(
+    cfg: AgyConfig,
+    title: str,
+    model_id: str,
+    tags: Vec<str>,
+    prompt_text: str,
+) -> str needs { http.Client } fails { AgyError } {
+    let payload = CreateConvBody {
+        title: title.clone(),
+        model: model_id.clone(),
+        tags: tags.clone(),
+        prompt: [AgyPromptPart { text: prompt_text.clone() }],
+        projectId: cfg.project_id.clone(),
+    }
+    let body_text = agy_post_json(cfg, "CreateConversation", std.json.encode<CreateConvBody>(payload))?
+    let bytes = std.bytes.of_str(body_text)
+    let c = std.json.Cursor.new(bytes)
+    let conv_id = try {
+        let conv = c.field("conversation")?
+        conv.field("id")?.as_str()?
+    } catch {
+        std.json.Bad { .. } => fail AgyError.BadResponse { message: "Brak conversation.id w odpowiedzi CreateConversation." },
+    }
+    conv_id
+}
+
+/// Fetches current runState and summary for an Antigravity conversation.
+pub fn get_conversation_state(cfg: AgyConfig, conv_id: str) -> ConvStatus needs { http.Client } fails { AgyError } {
+    let payload = ConvIdBody { conversationId: conv_id.clone() }
+    let body_text = agy_post_json(cfg, "GetConversation", std.json.encode<ConvIdBody>(payload))?
+    let bytes = std.bytes.of_str(body_text)
+    let c = std.json.Cursor.new(bytes)
+    try {
+        let st = c.field("state")?
+        let run_state = st.str_or("runState", "RUN_STATE_IDLE")?
+        let summary = st.str_or("summary", "")?
+        ConvStatus { run_state, summary }
+    } catch {
+        std.json.Bad { .. } => fail AgyError.BadResponse { message: "Nieprawidłowy JSON w odpowiedzi GetConversation." },
+    }
+}
+
+/// Archives an Antigravity conversation when an employee is fired.
+pub fn archive_conversation(cfg: AgyConfig, conv_id: str) needs { http.Client } fails { AgyError } {
+    let payload = ArchiveConvBody {
+        conversationId: conv_id.clone(),
+        annotations: ArchiveAnnotations { archived: true },
+    }
+    let _ = agy_post_json(cfg, "UpdateConversation", std.json.encode<ArchiveConvBody>(payload))?
+}

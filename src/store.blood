@@ -1,0 +1,35 @@
+namespace agents_company
+
+/// Loads persisted company state from JSON, falling back to the default starter office.
+pub fn load_state(path: str) -> CompanyState needs { std.sys.Fs } {
+    let exists = (try std.sys.Fs.exists(path)).ok() ?? false
+    if !exists {
+        return default_company_state()
+    }
+    let raw = try {
+        std.sys.Fs.read_text(path)?
+    } catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => return default_company_state(),
+    }
+    try {
+        std.json.decode<CompanyState>(raw)?
+    } catch {
+        std.json.Bad { .. } => default_company_state(),
+    }
+}
+
+/// Saves company state to JSON, ensuring its parent directory exists.
+pub fn save_state(path: str, state: CompanyState) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if (try std.path.parent(path)).ok() is .Some(dir) {
+        if !dir.is_empty() && dir != "." {
+            std.sys.Fs.make_dir_all(dir)?
+        }
+    }
+    let encoded = std.json.encode<CompanyState>(state)
+    let text = try {
+        std.json.format_pretty(encoded)?
+    } catch {
+        std.json.Bad { .. } => encoded,
+    }
+    std.sys.write_text(path, text)?
+}

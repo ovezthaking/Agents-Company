@@ -1,0 +1,53 @@
+namespace agents_company
+
+/// Entrypoint for Agents Company 3D server written in Blood v0.0.28.
+pub fn main() -> u8 {
+    provide {
+        std.sys.Host,
+        tls.Disabled,
+        http.DnsLookup,
+        http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }),
+    } {
+        let port_raw = std.sys.Env.var("PORT") ?? "8420"
+        let port_u64 = (try std.num.parse_u64(port_raw.trim())).ok() ?? 8420
+        let port: u16 = if port_u64 == 0 || port_u64 > 65535 { 8420 } else { port_u64.to_u16() }
+        let ws_root = std.sys.Env.var("AGENTS_COMPANY_ROOT") ?? "."
+        let agy = load_agy_config()
+        let rt = init_runtime(ws_root, agy)
+        let agy_state = if agy_is_configured(rt.agy) {
+            "ONLINE (${rt.agy.ls_address})"
+        } else {
+            "OFFLINE (brak ANTIGRAVITY_LS_ADDRESS / ANTIGRAVITY_CSRF_TOKEN)"
+        }
+
+        let _ = try std.sys.Stdio.write_out("Agents Company 3D running at http://127.0.0.1:$port\n")
+        let _ = try std.sys.Stdio.write_out("Antigravity bridge: $agy_state\n")
+        let _ = try std.sys.Stdio.write_out("Workspace root: $ws_root\n")
+
+        let shared = std.sync.Shared.new_mutex(move rt)
+        let res = try {
+            provide { OfficeApp(shared) } {
+                let opts = http.ServeOptions {
+                    addr: http.LOOPBACK,
+                    tick_ms: .Some(2500),
+                }
+                http.serve_with(port, opts) { now_ms =>
+                    sync_runtime(shared, now_ms)
+                    http.TickAction.Continue
+                }?
+            }
+            0u8
+        } catch {
+            std.sys.IoError { kind, path } => {
+                std.sys.Stdio.eprintln("agents-company io error ($path): ${kind.message()}")
+                1u8
+            }
+            _ => {
+                std.sys.Stdio.eprintln("agents-company route conflict error")
+                1u8
+            }
+        }
+        std.sync.Shared.release_mutex(move shared)
+        res
+    }
+}

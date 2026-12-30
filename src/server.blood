@@ -1,0 +1,640 @@
+namespace agents_company
+
+/// Shared mutable state held behind a mutex for the HTTP server and periodic sync tick.
+pub struct CompanyRuntime {
+    pub state: CompanyState
+    pub agy: AgyConfig
+    pub workspace_root: str
+    pub state_path: str
+    pub last_sync_ms: u64
+}
+
+// Route IDs for OfficeApp
+const RT_INDEX: u32 = 1
+const RT_UI_ASSET: u32 = 2
+const RT_PREVIEW_ROOT: u32 = 3
+const RT_PREVIEW_FILE: u32 = 4
+const RT_API_STATE: u32 = 10
+const RT_API_MODELS: u32 = 11
+const RT_API_SYNC: u32 = 12
+const RT_API_HIRE: u32 = 20
+const RT_API_EMP_MODEL: u32 = 21
+const RT_API_EMP_FIRE: u32 = 22
+const RT_API_EMP_TALK: u32 = 23
+const RT_API_DESK_ADD: u32 = 24
+const RT_API_DESK_REMOVE: u32 = 25
+const RT_API_PROJ_QA: u32 = 30
+const RT_API_PROJ_LAUNCH: u32 = 31
+
+/// Builds the startup CompanyRuntime from environment and persisted JSON state.
+pub fn init_runtime(workspace_root: str, agy: AgyConfig) -> CompanyRuntime needs { std.sys.Fs } {
+    let state_path = std.path.join(workspace_root, "data/company.json")
+    let state = load_state(state_path)
+    state.antigravity_connected = agy_is_configured(agy)
+    state.antigravity_project_id = agy.project_id.clone()
+    state.projects = scan_projects(workspace_root, state.projects)
+    CompanyRuntime {
+        state,
+        agy: agy.clone(),
+        workspace_root: workspace_root.clone(),
+        state_path,
+        last_sync_ms: 0,
+    }
+}
+
+priv fn json_ok(msg: str, conv_id: str, emp_id: str, slug: str) -> http.Response {
+    http.Response.json<ApiOk>(200, ApiOk {
+        ok: true,
+        message: msg.clone(),
+        conversation_id: conv_id.clone(),
+        employee_id: emp_id.clone(),
+        project_slug: slug.clone(),
+    })
+}
+
+priv fn json_err(status: u16, code: str, msg: str) -> http.Response {
+    http.Response.error_json(status, code, msg)
+}
+
+priv fn serve_file_response(full_path: str) -> http.Response needs { std.sys.Fs } {
+    let bytes = try {
+        std.sys.Fs.read(full_path)?
+    } catch {
+        std.sys.IoError { .. } => return json_err(404, "not_found", "Nie znaleziono pliku: $full_path"),
+    }
+    let ct = mime_for_path(full_path)
+    http.Response.bytes(200, bytes).with_content_type(ct)
+}
+
+priv fn upsert_project_meta(
+    mut state: CompanyState,
+    category: str,
+    slug: str,
+    title: str,
+    native_stack: str,
+    emp_id: str,
+    conv_id: str,
+    dir_path: str,
+) {
+    for i in 0..state.projects.len() {
+        if state.projects[i].category == category && state.projects[i].slug == slug {
+            if !title.is_empty() {
+                state.projects[i].title = title.clone()
+            }
+            if !native_stack.is_empty() {
+                state.projects[i].native_stack = native_stack.clone()
+            }
+            state.projects[i].assigned_employee_id = emp_id.clone()
+            state.projects[i].last_conversation_id = conv_id.clone()
+            return
+        }
+    }
+    state.projects.push(ProjectInfo {
+        slug: slug.clone(),
+        category: category.clone(),
+        title: if title.is_empty() { slug.clone() } else { title.clone() },
+        path: dir_path.clone(),
+        has_index_html: false,
+        has_run_sh: false,
+        native_stack: native_stack.clone(),
+        files: [],
+        assigned_employee_id: emp_id.clone(),
+        last_conversation_id: conv_id.clone(),
+        preview_url: "",
+        launch_status: "",
+    })
+}
+
+/// One pending employee conversation to poll outside the runtime mutex.
+priv struct PollTarget {
+    emp_id: str
+    conv_id: str
+}
+
+/// Synchronizes active Antigravity conversations, transcript telemetry, fired notices, and projects directory.
+pub fn sync_runtime(shared: view std.sync.Shared<std.sync.Mutex<CompanyRuntime>>, now_ms: u64) needs { std.sys.Fs, http.Client } {
+    let targets: Vec<PollTarget> = []
+    let agy_cfg = std.sync.Shared.with_mutex(shared) { rt =>
+        let list: Vec<PollTarget> = []
+        for emp in rt.state.employees {
+            if !emp.active_conversation_id.is_empty() &&
+               (emp.status == "thinking" || emp.status == "coding" || emp.status == "terminal" || emp.status == "research") {
+                list.push(PollTarget {
+                    emp_id: emp.id.clone(),
+                    conv_id: emp.active_conversation_id.clone(),
+                })
+            }
+        }
+        targets = list
+        rt.agy.clone()
+    }
+
+    let agy_ok = agy_is_configured(agy_cfg)
+    let dirty = false
+
+    for t in targets {
+        let conv_status = if agy_ok {
+            try {
+                get_conversation_state(agy_cfg, t.conv_id)?
+            } catch {
+                AgyError.NotConfigured { .. }
+                | AgyError.Http { .. }
+                | AgyError.Transport { .. }
+                | AgyError.BadResponse { .. } => ConvStatus { run_state: "RUN_STATE_RUNNING", summary: "" },
+            }
+        } else {
+            ConvStatus { run_state: "RUN_STATE_IDLE", summary: "" }
+        }
+        let snap = read_transcript_snapshot(agy_cfg.brain_dir, t.conv_id)
+        let (new_status, new_bubble) = map_activity_status(conv_status.run_state, snap)
+
+        let changed = std.sync.Shared.with_mutex(shared) { rt =>
+            let did_change = false
+            if find_employee_index(rt.state, t.emp_id) is .Some(idx) {
+                if rt.state.employees[idx].active_conversation_id == t.conv_id {
+                    let prev_status = rt.state.employees[idx].status.clone()
+                    let prev_steps = rt.state.employees[idx].total_steps
+                    if prev_status != new_status || prev_steps != snap.step_count {
+                        did_change = true
+                    }
+                    rt.state.employees[idx].status = new_status.clone()
+                    rt.state.employees[idx].status_text = new_bubble.clone()
+                    rt.state.employees[idx].active_tool = snap.last_tool.clone()
+                    rt.state.employees[idx].total_steps = snap.step_count
+                    rt.state.employees[idx].total_input_tokens = snap.input_tokens
+                    rt.state.employees[idx].total_output_tokens = snap.output_tokens
+                    if new_status == "done" && prev_status != "done" && prev_status != "idle" {
+                        let reply = if !snap.last_reply.is_empty() {
+                            snap.last_reply.clone()
+                        } else if !conv_status.summary.is_empty() {
+                            "Szefie, skończyłem! Podsumowanie: ${conv_status.summary}"
+                        } else {
+                            "Szefie, zadanie zakończone! Możesz sprawdzić wyniki w katalogu projektu."
+                        }
+                        rt.state.employees[idx].chat.push(ChatTurn {
+                            sender: "employee",
+                            text: reply,
+                            timestamp_ms: now_ms,
+                            conversation_id: t.conv_id.clone(),
+                            model_id: rt.state.employees[idx].model_id.clone(),
+                        })
+                        rt.state.employees[idx].tasks_completed += 1
+                        rt.state.reputation += 15
+                        did_change = true
+                    }
+                }
+            }
+            did_change
+        }
+        if changed {
+            dirty = true
+        }
+    }
+
+    std.sync.Shared.with_mutex(shared) { rt =>
+        let before_fired = rt.state.fired_recent.len()
+        prune_fired_recent(mut rt.state, now_ms, 15_000)
+        if rt.state.fired_recent.len() != before_fired {
+            dirty = true
+        }
+        rt.state.projects = scan_projects(rt.workspace_root, rt.state.projects)
+        rt.state.antigravity_connected = agy_ok
+        rt.last_sync_ms = now_ms
+        if dirty {
+            let _ = try save_state(rt.state_path, rt.state)
+        }
+    }
+}
+
+priv fn handle_talk(
+    shared: view std.sync.Shared<std.sync.Mutex<CompanyRuntime>>,
+    emp_id: str,
+    body_bytes: [u8],
+) -> http.Response needs { std.sys.Fs, std.sys.Clock, http.Client } {
+    let raw = (try std.text.from_utf8_slice(body_bytes)).ok() ?? ""
+    let req = try {
+        std.json.decode<TalkRequest>(raw)?
+    } catch {
+        std.json.Bad { .. } => return json_err(400, "bad_json", "Nieprawidłowy JSON w żądaniu rozmowy."),
+    }
+    let msg = req.message.trim()
+    if msg.is_empty() {
+        return json_err(400, "empty_message", "Wpisz polecenie lub uwagę dla pracownika.")
+    }
+
+    let now_ms = std.sys.Clock.now() / 1_000_000
+    let prep: Result<(Employee, AgyConfig, str, str, str, str, str, str), http.Response> =
+        std.sync.Shared.with_mutex(shared) { rt =>
+            let idx = match find_employee_index(rt.state, emp_id) {
+                .Some(i) => i,
+                .None => return .Err(json_err(404, "not_found", "Nie znaleziono pracownika: $emp_id")),
+            }
+            let emp = rt.state.employees[idx].clone()
+            let cat = if emp.department == "web" || emp.department == "web-games" || emp.department == "native-games" {
+                emp.department.clone()
+            } else if !emp.active_project_category.is_empty() && is_valid_category(emp.active_project_category) {
+                emp.active_project_category.clone()
+            } else {
+                "web"
+            }
+            let chosen_slug = if req.is_new_project {
+                let seed = if !req.project_title.trim().is_empty() { req.project_title } else if !req.project_slug.trim().is_empty() { req.project_slug } else { msg }
+                sanitize_slug(seed)
+            } else if !req.project_slug.trim().is_empty() {
+                sanitize_slug(req.project_slug)
+            } else if !emp.active_project_slug.is_empty() {
+                emp.active_project_slug.clone()
+            } else {
+                sanitize_slug(if !req.project_title.trim().is_empty() { req.project_title } else { msg })
+            }
+            let proj_dir = try {
+                ensure_project_dir(rt.workspace_root, cat, chosen_slug)?
+            } catch {
+                e => return .Err(json_err(500, "fs_error", "Nie można utworzyć katalogu projektu: ${e.kind.message()}")),
+            }
+            let proj_title = if !req.project_title.trim().is_empty() { req.project_title.trim() } else { chosen_slug.clone() }
+            let chosen_stack = if req.native_stack.trim().is_empty() { "Auto" } else { req.native_stack.trim() }
+            let prompt = build_employee_prompt(emp, rt.workspace_root, proj_dir, cat, proj_title, chosen_stack, msg, req.is_new_project)
+            .Ok((emp, rt.agy.clone(), rt.workspace_root.clone(), cat, chosen_slug, proj_title, chosen_stack, prompt))
+        }
+    let (emp_snap, agy_cfg, ws_root, category, slug, title, stack, prompt_text) = match prep {
+        .Ok(v) => v,
+        .Err(resp) => return resp,
+    }
+
+    if !agy_is_configured(agy_cfg) {
+        std.sync.Shared.with_mutex(shared) { rt =>
+            if find_employee_index(rt.state, emp_id) is .Some(idx) {
+                rt.state.employees[idx].chat.push(ChatTurn {
+                    sender: "boss",
+                    text: msg.clone(),
+                    timestamp_ms: now_ms,
+                    conversation_id: "",
+                    model_id: emp_snap.model_id.clone(),
+                })
+                rt.state.employees[idx].chat.push(ChatTurn {
+                    sender: "system",
+                    text: "Tryb Offline: uruchom serwer z sesji Antigravity (zmienne ANTIGRAVITY_LS_ADDRESS i ANTIGRAVITY_CSRF_TOKEN), aby pracownik naprawdę uruchomił agenta.",
+                    timestamp_ms: now_ms,
+                    conversation_id: "",
+                    model_id: emp_snap.model_id.clone(),
+                })
+                rt.state.employees[idx].status = "idle"
+                rt.state.employees[idx].status_text = "Brak połączenia z Antigravity"
+                let _ = try save_state(rt.state_path, rt.state)
+            }
+        }
+        return json_ok("Zapisano wiadomość (tryb offline).", "", emp_id, slug)
+    }
+
+    let conv_title = "[${emp_snap.name}] $title"
+    let tags: Vec<str> = [
+        "agents-company",
+        "room:${emp_snap.room_id}",
+        "emp:${emp_snap.id}",
+        "project:$slug",
+    ]
+    let conv_id = try {
+        create_conversation(agy_cfg, conv_title, emp_snap.model_id, tags, prompt_text)?
+    } catch {
+        AgyError.NotConfigured { message } | AgyError.Transport { message } | AgyError.BadResponse { message } => {
+            return json_err(502, "agy_error", message)
+        }
+        AgyError.Http { status, message } => {
+            return json_err(502, "agy_http_$status", message)
+        }
+    }
+
+    let proj_dir = std.path.join(ws_root, "projects/$category/$slug")
+    std.sync.Shared.with_mutex(shared) { rt =>
+        if find_employee_index(rt.state, emp_id) is .Some(idx) {
+            rt.state.employees[idx].status = "thinking"
+            rt.state.employees[idx].status_text = "Przyjąłem, Szefie! Zaczynam..."
+            rt.state.employees[idx].active_tool = ""
+            rt.state.employees[idx].active_conversation_id = conv_id.clone()
+            rt.state.employees[idx].active_project_slug = slug.clone()
+            rt.state.employees[idx].active_project_category = category.clone()
+            rt.state.employees[idx].chat.push(ChatTurn {
+                sender: "boss",
+                text: msg.clone(),
+                timestamp_ms: now_ms,
+                conversation_id: conv_id.clone(),
+                model_id: emp_snap.model_id.clone(),
+            })
+        }
+        upsert_project_meta(mut rt.state, category, slug, title, stack, emp_id, conv_id, proj_dir)
+        rt.state.projects = scan_projects(rt.workspace_root, rt.state.projects)
+        let _ = try save_state(rt.state_path, rt.state)
+    }
+
+    json_ok("${emp_snap.name} zabiera się do pracy!", conv_id, emp_id, slug)
+}
+
+priv fn handle_fire(
+    shared: view std.sync.Shared<std.sync.Mutex<CompanyRuntime>>,
+    emp_id: str,
+) -> http.Response needs { std.sys.Fs, std.sys.Clock, http.Client } {
+    let now_ms = std.sys.Clock.now() / 1_000_000
+    let fire_res: Result<(Employee, Vec<str>, AgyConfig), http.Response> = std.sync.Shared.with_mutex(shared) { rt =>
+        let pair = try {
+            fire_employee(mut rt.state, emp_id, now_ms)?
+        } catch {
+            HrError.NotFound { message } => return .Err(json_err(404, "not_found", message)),
+            HrError.InvalidInput { message } => return .Err(json_err(400, "invalid_input", message)),
+            HrError.Conflict { message } => return .Err(json_err(409, "conflict", message)),
+        }
+        let _ = try save_state(rt.state_path, rt.state)
+        .Ok((pair.0, pair.1, rt.agy.clone()))
+    }
+    let (removed, conv_ids, agy_cfg) = match fire_res {
+        .Ok(v) => v,
+        .Err(resp) => return resp,
+    }
+
+    if agy_is_configured(agy_cfg) {
+        for cid in conv_ids {
+            let _ = try archive_conversation(agy_cfg, cid)
+        }
+    }
+
+    json_ok("${removed.name} został(a) zwolniony(a) i pakuje rzeczy z biurka.", "", removed.id, "")
+}
+
+priv fn handle_qa(
+    shared: view std.sync.Shared<std.sync.Mutex<CompanyRuntime>>,
+    slug: str,
+    body_bytes: [u8],
+) -> http.Response needs { std.sys.Fs, std.sys.Clock, http.Client } {
+    let raw = (try std.text.from_utf8_slice(body_bytes)).ok() ?? "{}"
+    let req = (try std.json.decode<QaRequest>(raw)).ok() ?? QaRequest { category: "web", notes: "", employee_id: "" }
+    let cat = if is_valid_category(req.category) { req.category } else { "web" }
+    let clean_slug = sanitize_slug(slug)
+    let now_ms = std.sys.Clock.now() / 1_000_000
+
+    let qa_prep: Result<(Employee, AgyConfig, str), http.Response> = std.sync.Shared.with_mutex(shared) { rt =>
+        let qa_idx_opt: Option<u64> = if !req.employee_id.is_empty() {
+            find_employee_index(rt.state, req.employee_id)
+        } else {
+            let found: Option<u64> = .None
+            for i in 0..rt.state.employees.len() {
+                if rt.state.employees[i].department == "qa" {
+                    found = .Some(i)
+                    break
+                }
+            }
+            found
+        }
+        let qa_idx = match qa_idx_opt {
+            .Some(i) => i,
+            .None => return .Err(json_err(404, "no_qa_employee", "Brak pracownika w QA Lab — zatrudnij kogoś przy biurku QA!")),
+        }
+        let emp = rt.state.employees[qa_idx].clone()
+        let pdir = std.path.join(rt.workspace_root, "projects/$cat/$clean_slug")
+        let p = build_qa_prompt(emp, pdir, cat, clean_slug, req.notes)
+        .Ok((emp, rt.agy.clone(), p))
+    }
+    let (emp_snap, agy_cfg, prompt_text) = match qa_prep {
+        .Ok(v) => v,
+        .Err(resp) => return resp,
+    }
+
+    if !agy_is_configured(agy_cfg) {
+        return json_err(503, "agy_offline", "Antigravity nie jest połączone — uruchom serwer z sesji Antigravity.")
+    }
+
+    let tags: Vec<str> = ["agents-company", "room:qa", "emp:${emp_snap.id}", "project:$clean_slug"]
+    let conv_id = try {
+        create_conversation(agy_cfg, "[QA] $clean_slug", emp_snap.model_id, tags, prompt_text)?
+    } catch {
+        AgyError.NotConfigured { message } | AgyError.Transport { message } | AgyError.BadResponse { message } => {
+            return json_err(502, "agy_error", message)
+        }
+        AgyError.Http { status, message } => {
+            return json_err(502, "agy_http_$status", message)
+        }
+    }
+
+    std.sync.Shared.with_mutex(shared) { rt =>
+        if find_employee_index(rt.state, emp_snap.id) is .Some(idx) {
+            rt.state.employees[idx].status = "research"
+            rt.state.employees[idx].status_text = "Audyt QA: $clean_slug..."
+            rt.state.employees[idx].active_conversation_id = conv_id.clone()
+            rt.state.employees[idx].active_project_slug = clean_slug.clone()
+            rt.state.employees[idx].active_project_category = cat.clone()
+            rt.state.employees[idx].chat.push(ChatTurn {
+                sender: "boss",
+                text: "Zlecam audyt QA i poprawę błędów w projekcie $cat/$clean_slug. ${req.notes}",
+                timestamp_ms: now_ms,
+                conversation_id: conv_id.clone(),
+                model_id: emp_snap.model_id.clone(),
+            })
+        }
+        let _ = try save_state(rt.state_path, rt.state)
+    }
+
+    json_ok("Przekazano $clean_slug do ${emp_snap.name} (QA Lab).", conv_id, emp_snap.id, clean_slug)
+}
+
+/// HTTP App layer serving the 3D office frontend, REST API, live web previews, and native game launcher.
+pub layer OfficeApp(shared: view std.sync.Shared<std.sync.Mutex<CompanyRuntime>>): http.App
+    needs { std.sys.Fs, std.sys.Process, std.sys.Clock, http.Client } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(http.Method.Get, "/", RT_INDEX)?
+        b.add(http.Method.Get, "/ui/*path", RT_UI_ASSET)?
+        b.add(http.Method.Get, "/preview/{category}/{slug}", RT_PREVIEW_ROOT)?
+        b.add(http.Method.Get, "/preview/{category}/{slug}/*path", RT_PREVIEW_FILE)?
+        b.add(http.Method.Get, "/api/state", RT_API_STATE)?
+        b.add(http.Method.Get, "/api/models", RT_API_MODELS)?
+        b.add(http.Method.Post, "/api/sync", RT_API_SYNC)?
+        b.add(http.Method.Post, "/api/employees/hire", RT_API_HIRE)?
+        b.add(http.Method.Post, "/api/employees/{id}/model", RT_API_EMP_MODEL)?
+        b.add(http.Method.Post, "/api/employees/{id}/fire", RT_API_EMP_FIRE)?
+        b.add(http.Method.Post, "/api/employees/{id}/talk", RT_API_EMP_TALK)?
+        b.add(http.Method.Post, "/api/desks/add", RT_API_DESK_ADD)?
+        b.add(http.Method.Post, "/api/desks/{id}/remove", RT_API_DESK_REMOVE)?
+        b.add(http.Method.Post, "/api/projects/{slug}/qa", RT_API_PROJ_QA)?
+        b.add(http.Method.Post, "/api/projects/{slug}/launch", RT_API_PROJ_LAUNCH)?
+    }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        match req.route_id() {
+            RT_INDEX => {
+                let ws = std.sync.Shared.with_mutex(shared) { rt => rt.workspace_root.clone() }
+                serve_file_response(std.path.join(ws, "web/index.html"))
+            }
+            RT_UI_ASSET => {
+                let rel = req.param(0) ?? ""
+                let ws = std.sync.Shared.with_mutex(shared) { rt => rt.workspace_root.clone() }
+                let full = try {
+                    safe_resolve_static(std.path.join(ws, "web"), rel)?
+                } catch {
+                    BadPath { .. } => return json_err(400, "bad_path", "Nieprawidłowa ścieżka."),
+                }
+                serve_file_response(full)
+            }
+            RT_PREVIEW_ROOT => {
+                let cat = req.param(0) ?? ""
+                let slug = sanitize_slug(req.param(1) ?? "")
+                if !is_valid_category(cat) {
+                    return json_err(400, "bad_category", "Nieznana kategoria projektu.")
+                }
+                let ws = std.sync.Shared.with_mutex(shared) { rt => rt.workspace_root.clone() }
+                serve_file_response(std.path.join(ws, "projects/$cat/$slug/index.html"))
+            }
+            RT_PREVIEW_FILE => {
+                let cat = req.param(0) ?? ""
+                let slug = sanitize_slug(req.param(1) ?? "")
+                let rel = req.param(2) ?? "index.html"
+                if !is_valid_category(cat) {
+                    return json_err(400, "bad_category", "Nieznana kategoria projektu.")
+                }
+                let ws = std.sync.Shared.with_mutex(shared) { rt => rt.workspace_root.clone() }
+                let base = std.path.join(ws, "projects/$cat/$slug")
+                let full = try {
+                    safe_resolve_static(base, rel)?
+                } catch {
+                    BadPath { .. } => return json_err(400, "bad_path", "Nieprawidłowa ścieżka podglądu."),
+                }
+                serve_file_response(full)
+            }
+            RT_API_STATE => {
+                let snap = std.sync.Shared.with_mutex(shared) { rt =>
+                    rt.state.projects = scan_projects(rt.workspace_root, rt.state.projects)
+                    rt.state.clone()
+                }
+                http.Response.json<CompanyState>(200, snap)
+            }
+            RT_API_MODELS => {
+                http.Response.json<Vec<ModelOption>>(200, model_catalog())
+            }
+            RT_API_SYNC => {
+                let now_ms = std.sys.Clock.now() / 1_000_000
+                sync_runtime(shared, now_ms)
+                let snap = std.sync.Shared.with_mutex(shared) { rt => rt.state.clone() }
+                http.Response.json<CompanyState>(200, snap)
+            }
+            RT_API_HIRE => {
+                let raw = (try std.text.from_utf8_slice(req.body_bytes())).ok() ?? ""
+                let payload = try {
+                    std.json.decode<HireRequest>(raw)?
+                } catch {
+                    std.json.Bad { .. } => return json_err(400, "bad_json", "Nieprawidłowy JSON zatrudnienia."),
+                }
+                let hire_res: Result<Employee, http.Response> = std.sync.Shared.with_mutex(shared) { rt =>
+                    let hired = try {
+                        hire_employee(mut rt.state, payload)?
+                    } catch {
+                        HrError.NotFound { message } => return .Err(json_err(404, "not_found", message)),
+                        HrError.InvalidInput { message } => return .Err(json_err(400, "invalid_input", message)),
+                        HrError.Conflict { message } => return .Err(json_err(409, "conflict", message)),
+                    }
+                    let _ = try save_state(rt.state_path, rt.state)
+                    .Ok(hired)
+                }
+                let emp = match hire_res {
+                    .Ok(e) => e,
+                    .Err(resp) => return resp,
+                }
+                json_ok("Zatrudniono: ${emp.name} (${emp.title})!", "", emp.id, "")
+            }
+            RT_API_EMP_MODEL => {
+                let emp_id = req.param(0) ?? ""
+                let raw = (try std.text.from_utf8_slice(req.body_bytes())).ok() ?? ""
+                let payload = try {
+                    std.json.decode<ChangeModelRequest>(raw)?
+                } catch {
+                    std.json.Bad { .. } => return json_err(400, "bad_json", "Nieprawidłowy JSON zmiany modelu."),
+                }
+                let model_res: Result<(), http.Response> = std.sync.Shared.with_mutex(shared) { rt =>
+                    try {
+                        set_employee_model(mut rt.state, emp_id, payload.model_id)?
+                    } catch {
+                        HrError.NotFound { message } => return .Err(json_err(404, "not_found", message)),
+                        HrError.InvalidInput { message } => return .Err(json_err(400, "invalid_input", message)),
+                        HrError.Conflict { message } => return .Err(json_err(409, "conflict", message)),
+                    }
+                    let _ = try save_state(rt.state_path, rt.state)
+                    .Ok(())
+                }
+                if model_res is .Err(resp) {
+                    return resp
+                }
+                json_ok("Zmieniono model na ${model_label(payload.model_id)}.", "", emp_id, "")
+            }
+            RT_API_EMP_FIRE => {
+                let emp_id = req.param(0) ?? ""
+                handle_fire(shared, emp_id)
+            }
+            RT_API_EMP_TALK => {
+                let emp_id = req.param(0) ?? ""
+                handle_talk(shared, emp_id, req.body_bytes())
+            }
+            RT_API_DESK_ADD => {
+                let raw = (try std.text.from_utf8_slice(req.body_bytes())).ok() ?? ""
+                let payload = try {
+                    std.json.decode<AddDeskRequest>(raw)?
+                } catch {
+                    std.json.Bad { .. } => return json_err(400, "bad_json", "Nieprawidłowy JSON dodawania biurka."),
+                }
+                let add_res: Result<DeskDef, http.Response> = std.sync.Shared.with_mutex(shared) { rt =>
+                    let desk = try {
+                        add_desk(mut rt.state, payload)?
+                    } catch {
+                        HrError.NotFound { message } => return .Err(json_err(404, "not_found", message)),
+                        HrError.InvalidInput { message } => return .Err(json_err(400, "invalid_input", message)),
+                        HrError.Conflict { message } => return .Err(json_err(409, "conflict", message)),
+                    }
+                    let _ = try save_state(rt.state_path, rt.state)
+                    .Ok(desk)
+                }
+                let desk = match add_res {
+                    .Ok(d) => d,
+                    .Err(resp) => return resp,
+                }
+                json_ok("Wstawiono nowe biurko: ${desk.label}!", "", "", "")
+            }
+            RT_API_DESK_REMOVE => {
+                let desk_id = req.param(0) ?? ""
+                let rem_res: Result<DeskDef, http.Response> = std.sync.Shared.with_mutex(shared) { rt =>
+                    let desk = try {
+                        remove_desk(mut rt.state, desk_id)?
+                    } catch {
+                        HrError.NotFound { message } => return .Err(json_err(404, "not_found", message)),
+                        HrError.InvalidInput { message } => return .Err(json_err(400, "invalid_input", message)),
+                        HrError.Conflict { message } => return .Err(json_err(409, "conflict", message)),
+                    }
+                    let _ = try save_state(rt.state_path, rt.state)
+                    .Ok(desk)
+                }
+                let desk = match rem_res {
+                    .Ok(d) => d,
+                    .Err(resp) => return resp,
+                }
+                json_ok("Usunięto biurko: ${desk.label}.", "", "", "")
+            }
+            RT_API_PROJ_QA => {
+                let slug = req.param(0) ?? ""
+                handle_qa(shared, slug, req.body_bytes())
+            }
+            RT_API_PROJ_LAUNCH => {
+                let slug = sanitize_slug(req.param(0) ?? "")
+                let ws = std.sync.Shared.with_mutex(shared) { rt => rt.workspace_root.clone() }
+                let msg = try {
+                    launch_native_project(ws, slug)?
+                } catch {
+                    LaunchError { message } => return json_err(400, "launch_error", message),
+                    std.sys.IoError { kind, path } => return json_err(500, "io_error", "Błąd uruchamiania ($path): ${kind.message()}"),
+                }
+                std.sync.Shared.with_mutex(shared) { rt =>
+                    for i in 0..rt.state.projects.len() {
+                        if rt.state.projects[i].category == "native-games" && rt.state.projects[i].slug == slug {
+                            rt.state.projects[i].launch_status = msg.clone()
+                        }
+                    }
+                }
+                json_ok(msg, "", "", slug)
+            }
+            _ => http.unmatched_response(req) ?? json_err(404, "not_found", "Nieznany endpoint."),
+        }
+    }
+}

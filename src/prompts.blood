@@ -1,0 +1,103 @@
+namespace agents_company
+
+/// Builds a role-aware prompt for an Antigravity agent acting as an employee of Agents Company 3D.
+/// Includes recent Boss <-> Employee conversation turns for continuity across follow-up corrections.
+pub fn build_employee_prompt(
+    emp: Employee,
+    workspace_root: str,
+    project_dir: str,
+    category: str,
+    project_title: str,
+    native_stack: str,
+    boss_message: str,
+    is_new_project: bool,
+) -> str {
+    let out = "Jesteś pracownikiem wirtualnego studia **Agents Company 3D**.\n"
+    out.push("- **Imię i nazwisko / stanowisko:** ${emp.name} (${emp.title})\n")
+    out.push("- **Dział:** ${emp.department}\n")
+    out.push("- **Osobowość i styl pracy:** ${emp.personality}\n")
+    out.push("- **Katalog główny studia:** `$workspace_root`\n")
+    out.push("- **Katalog docelowy tego projektu (pracuj TUTAJ):** `$project_dir`\n")
+    if !project_title.is_empty() {
+        out.push("- **Tytuł projektu:** $project_title\n")
+    }
+    if is_new_project {
+        out.push("- **Tryb zadania:** NOWY PROJEKT od zera.\n")
+    } else {
+        out.push("- **Tryb zadania:** KONTYNUACJA / POPRAWKA istniejącego projektu — najpierw obejrzyj pliki w `$project_dir` i wprowadź konkretne zmiany zgodnie z uwagą Szefa.\n")
+    }
+
+    // Department-specific engineering contract
+    out.push("\n## Wymagania działu\n")
+    match category {
+        "web" => {
+            out.push("- Budujesz kompletną, estetyczną i działającą stronę lub aplikację WWW w `$project_dir`.\n")
+            out.push("- Głównym plikiem wejściowym musi być `$project_dir/index.html`.\n")
+            out.push("- Używaj **względnych ścieżek** do CSS/JS/assetów (żeby strona działała poprawnie pod `/preview/web/<slug>/`).\n")
+            out.push("- Nie zostawiaj atrap — wszystkie kluczowe interakcje i stany mają działać od razu bez dodatkowego builda lub z gotowymi plikami wynikowymi.\n")
+        }
+        "web-games" => {
+            out.push("- Budujesz kompletną, grywalną grę przeglądarkową 2D/3D (HTML5 Canvas / WebGL / WebAudio) w `$project_dir`.\n")
+            out.push("- Głównym plikiem wejściowym musi być `$project_dir/index.html` (względne ścieżki do zasobów).\n")
+            out.push("- Gra musi mieć ekran startowy, sterowanie (klawiatura i/lub mysz), punktację, ekran końca gry i przycisk restartu.\n")
+        }
+        "native-games" => {
+            let stack_note = if native_stack.trim().is_empty() { "Auto" } else { native_stack.trim() }
+            out.push("- Budujesz **PRAWDZIWĄ NATYWNĄ GRĘ DESKTOPOWĄ NA LINUXA** (NIE grę HTML/przeglądarkową!).\n")
+            out.push("- Preferowany stos technologiczny wybrany przez Szefa: **$stack_note**.\n")
+            out.push("- Jeśli wybrano `Auto`, sprawdź szybko jakie narzędzia i biblioteki GUI są zainstalowane w systemie (np. `blood` + `ui`/`ui.app`, `cargo`/Rust, `gcc`/`g++` + SDL2/raylib/X11, lub `python3` + `pygame`/`tkinter`), i wybierz najlepszy stos, który naprawdę skompiluje się i otworzy natywne okno na tym Linuxie.\n")
+            out.push("- Skompiluj i zweryfikuj kod bez błędów (np. test kompilacji lub smoke-check).\n")
+            out.push("- **OBOWIĄZKOWO** utwórz wykonywalny skrypt `$project_dir/run.sh` (`chmod +x`), który uruchamia gotowe natywne okno gry z katalogu projektu (używając `cd \"$(dirname \"$0\")\"`).\n")
+        }
+        _ => {
+            out.push("- Jeśli zadanie dotyczy konkretnego projektu w `$project_dir`, przeanalizuj pliki, zweryfikuj kompilację / działanie, napraw realne błędy i ulepsz jakość.\n")
+            out.push("- Jeśli to zadanie architektoniczne / PM, zapisz konkretny plan lub specyfikację w `$project_dir/SPEC.md` (i opcjonalnie szkielet plików).\n")
+        }
+    }
+
+    // Recent dialog context (up to last 6 messages)
+    let total_turns = emp.chat.len()
+    if total_turns > 0 {
+        let start = if total_turns > 6 { total_turns - 6 } else { 0 }
+        let emp_name = emp.name.clone()
+        out.push("\n## Ostatnie wiadomości z Szefem\n")
+        for i in start..total_turns {
+            let t = emp.chat[i]
+            let who = match t.sender {
+                "boss" => "Szef",
+                "employee" => emp_name,
+                _ => "System",
+            }
+            out.push("- **$who:** ${t.text}\n")
+        }
+    }
+
+    out.push("\n## Aktualne polecenie Szefa\n")
+    out.push("$boss_message\n")
+    out.push("\n## Raport końcowy\n")
+    out.push("Kiedy skończysz pracę, odpowiedz po polsku w 2–5 konkretnych zdaniach zwracając się bezpośrednio do Szefa (np. \"Szefie, gotowe! ...\"). Podsumuj co dokładnie zrobiłeś/poprawiłeś i jak to uruchomić.\n")
+    out
+}
+
+/// Builds a QA review & bug-fix prompt for the QA & Build Lab.
+pub fn build_qa_prompt(
+    emp: Employee,
+    project_dir: str,
+    category: str,
+    slug: str,
+    boss_notes: str,
+) -> str {
+    let out = "Jesteś **${emp.name} (${emp.title})** w dziale **QA & Build Lab** studia **Agents Company 3D**.\n"
+    out.push("Twoim zadaniem jest przeprowadzić rzetelny audyt i naprawę błędów projektu `$category/$slug` w katalogu `$project_dir`.\n")
+    if category == "native-games" {
+        out.push("- To jest **prawdziwa natywna gra desktopowa na Linuxa**. Sprawdź kod źródłowy, kompilację, zależności oraz czy istnieje działający i wykonywalny `$project_dir/run.sh`.\n")
+    } else {
+        out.push("- Sprawdź `$project_dir/index.html` i wszystkie powiązane pliki JS/CSS (błędy składni, złe ścieżki, kolizje, responsywność, logika gry/aplikacji).\n")
+    }
+    if !boss_notes.trim().is_empty() {
+        out.push("- **Dodatkowe uwagi Szefa:** ${boss_notes.trim()}\n")
+    }
+    out.push("- Napraw znalezione błędy bezpośrednio w plikach i ponownie zweryfikuj.\n")
+    out.push("- Na koniec napisz po polsku krótki raport dla Szefa (2–5 zdań): co znalazłeś, co naprawiłeś i czy projekt jest gotowy.\n")
+    out
+}

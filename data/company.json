@@ -1,0 +1,397 @@
+{
+  "company_name": "Agents Company 3D",
+  "reputation": 130,
+  "next_emp_seq": 6,
+  "next_desk_seq": 12,
+  "antigravity_connected": true,
+  "antigravity_project_id": "9911ff8a-f283-4014-8086-b49cec0d29a4",
+  "rooms": [
+    {
+      "id": "ceo",
+      "name": "Gabinet Szefa & PM",
+      "department": "ceo",
+      "color": "#eab308",
+      "description": "Twój gabinet zarządczy oraz biurko Architekta/PM."
+    },
+    {
+      "id": "web",
+      "name": "Web Dev Studio",
+      "department": "web",
+      "color": "#06b6d4",
+      "description": "Strony internetowe, landing page, aplikacje SaaS i dashboardy."
+    },
+    {
+      "id": "web-games",
+      "name": "Web & WebGL Arcade",
+      "department": "web-games",
+      "color": "#ec4899",
+      "description": "Gry przeglądarkowe 2D/3D (Canvas, WebGL, WebAudio)."
+    },
+    {
+      "id": "native-games",
+      "name": "Native Game Engine Studio",
+      "department": "native-games",
+      "color": "#10b981",
+      "description": "Prawdziwe gry desktopowe na Linuxa (Blood UI / Rust / C++ / Pygame)."
+    },
+    {
+      "id": "qa",
+      "name": "QA & Build Lab",
+      "department": "qa",
+      "color": "#f59e0b",
+      "description": "Testowanie, audyt kodu, kompilacja i łapanie bugów."
+    },
+    {
+      "id": "lounge",
+      "name": "Lounge & Showroom",
+      "department": "lounge",
+      "color": "#f97316",
+      "description": "Strefa relaksu, automaty Arcade i launcher gotowych projektów."
+    }
+  ],
+  "desks": [
+    {
+      "id": "desk-pm-1",
+      "room_id": "ceo",
+      "label": "Biurko Architekta",
+      "x": -10.0,
+      "z": -7.5,
+      "facing_y": 0.0
+    },
+    {
+      "id": "desk-web-1",
+      "room_id": "web",
+      "label": "Web #1",
+      "x": -2.0,
+      "z": -8.0,
+      "facing_y": 0.0
+    },
+    {
+      "id": "desk-web-2",
+      "room_id": "web",
+      "label": "Web #2 (wolne)",
+      "x": 2.0,
+      "z": -8.0,
+      "facing_y": 0.0
+    },
+    {
+      "id": "desk-wgame-1",
+      "room_id": "web-games",
+      "label": "WebGame #1",
+      "x": 9.0,
+      "z": -8.0,
+      "facing_y": 0.0
+    },
+    {
+      "id": "desk-wgame-2",
+      "room_id": "web-games",
+      "label": "WebGame #2 (wolne)",
+      "x": 13.0,
+      "z": -8.0,
+      "facing_y": 0.0
+    },
+    {
+      "id": "desk-ngame-1",
+      "room_id": "native-games",
+      "label": "Native #1",
+      "x": -13.0,
+      "z": 7.5,
+      "facing_y": 3.14159
+    },
+    {
+      "id": "desk-ngame-2",
+      "room_id": "native-games",
+      "label": "Native #2 (wolne)",
+      "x": -9.0,
+      "z": 7.5,
+      "facing_y": 3.14159
+    },
+    {
+      "id": "desk-qa-1",
+      "room_id": "qa",
+      "label": "QA #1",
+      "x": -2.0,
+      "z": 7.5,
+      "facing_y": 3.14159
+    },
+    {
+      "id": "desk-qa-2",
+      "room_id": "qa",
+      "label": "QA #2 (wolne)",
+      "x": 2.0,
+      "z": 7.5,
+      "facing_y": 3.14159
+    },
+    {
+      "id": "desk-hot-1",
+      "room_id": "ceo",
+      "label": "Asystent Szefa (wolne)",
+      "x": -14.0,
+      "z": -7.5,
+      "facing_y": 0.0
+    }
+  ],
+  "employees": [
+    {
+      "id": "emp-1",
+      "name": "Marek",
+      "title": "Lead Architect & PM",
+      "department": "ceo",
+      "desk_id": "desk-pm-1",
+      "room_id": "ceo",
+      "model_id": "gemini-pro-orchestrator",
+      "avatar_color": "#e6b89c",
+      "shirt_color": "#eab308",
+      "personality": "Strategiczny, myśli architektonicznie, rozkłada złożone pomysły Szefa na konkretne etapy.",
+      "status": "done",
+      "status_text": "Gotowe! Podejdź sprawdzić.",
+      "active_tool": "write_file",
+      "active_conversation_id": "59ed7932-06cd-43d3-9a95-3f1153592233",
+      "active_project_slug": "simple-boom",
+      "active_project_category": "web",
+      "total_steps": 17,
+      "total_input_tokens": 37883,
+      "total_output_tokens": 26141,
+      "tasks_completed": 1,
+      "chat": [
+        {
+          "sender": "employee",
+          "text": "Cześć Szefie! Jestem gotowy zaplanować kolejny projekt i dopilnować jakości w całym studiu.",
+          "timestamp_ms": 0,
+          "conversation_id": "",
+          "model_id": "gemini-pro-orchestrator"
+        },
+        {
+          "sender": "boss",
+          "text": "Zróbmy grę przegladarkawoą Simple boom ktora bedzie polegala na tym ze klikasz przycisk i wszystko wybucha",
+          "timestamp_ms": 7551772,
+          "conversation_id": "59ed7932-06cd-43d3-9a95-3f1153592233",
+          "model_id": "gemini-pro-orchestrator"
+        },
+        {
+          "sender": "employee",
+          "text": "Szefie, skończyłem! Podsumowanie: Jesteś pracownikiem wirtualnego studia **Agents Company 3D**.",
+          "timestamp_ms": 7820308,
+          "conversation_id": "59ed7932-06cd-43d3-9a95-3f1153592233",
+          "model_id": "gemini-pro-orchestrator"
+        }
+      ]
+    },
+    {
+      "id": "emp-2",
+      "name": "Zosia",
+      "title": "Frontend Web Engineer",
+      "department": "web",
+      "desk_id": "desk-web-1",
+      "room_id": "web",
+      "model_id": "gemini-helium-high",
+      "avatar_color": "#f2c6a0",
+      "shirt_color": "#06b6d4",
+      "personality": "Szybka, dba o detale UI/UX, responsywność i nowoczesną estetykę.",
+      "status": "idle",
+      "status_text": "Gotowa na nową stronę!",
+      "active_tool": "",
+      "active_conversation_id": "",
+      "active_project_slug": "",
+      "active_project_category": "web",
+      "total_steps": 0,
+      "total_input_tokens": 0,
+      "total_output_tokens": 0,
+      "tasks_completed": 0,
+      "chat": [
+        {
+          "sender": "employee",
+          "text": "Hej Szefie! Jeśli potrzebujesz strony, landing page'a albo dashboardu — podejdź i opowiedz pomysł.",
+          "timestamp_ms": 0,
+          "conversation_id": "",
+          "model_id": "gemini-helium-high"
+        }
+      ]
+    },
+    {
+      "id": "emp-3",
+      "name": "Kuba",
+      "title": "WebGL & Canvas Game Dev",
+      "department": "web-games",
+      "desk_id": "desk-wgame-1",
+      "room_id": "web-games",
+      "model_id": "gemini-4-carbon-medium",
+      "avatar_color": "#d9a787",
+      "shirt_color": "#ec4899",
+      "personality": "Kreatywny, kocha game feel, cząsteczki, dźwięki retro i płynne 60 FPS w przeglądarce.",
+      "status": "idle",
+      "status_text": "Chcesz nową grę Web?",
+      "active_tool": "",
+      "active_conversation_id": "",
+      "active_project_slug": "",
+      "active_project_category": "web-games",
+      "total_steps": 0,
+      "total_input_tokens": 0,
+      "total_output_tokens": 0,
+      "tasks_completed": 0,
+      "chat": [
+        {
+          "sender": "employee",
+          "text": "Siema Szefie! Zbuduję dowolną grę 2D/3D do odpalenia od razu w przeglądarce.",
+          "timestamp_ms": 0,
+          "conversation_id": "",
+          "model_id": "gemini-4-carbon-medium"
+        }
+      ]
+    },
+    {
+      "id": "emp-4",
+      "name": "Wiktoria",
+      "title": "Native Engine Engineer",
+      "department": "native-games",
+      "desk_id": "desk-ngame-1",
+      "room_id": "native-games",
+      "model_id": "gemini-4-neon-high",
+      "avatar_color": "#f0c8ab",
+      "shirt_color": "#10b981",
+      "personality": "Silnikowiec — pisze prawdziwe natywne gry desktopowe na Linuxa (Blood, Rust, C++, Pygame) z kompilacją i run.sh.",
+      "status": "idle",
+      "status_text": "Gotowa na natywny silnik!",
+      "active_tool": "",
+      "active_conversation_id": "",
+      "active_project_slug": "",
+      "active_project_category": "native-games",
+      "total_steps": 0,
+      "total_input_tokens": 0,
+      "total_output_tokens": 0,
+      "tasks_completed": 0,
+      "chat": [
+        {
+          "sender": "employee",
+          "text": "Dzień dobry Szefie! Tutaj robimy prawdziwe gry desktopowe odpalane w osobnym oknie na Linuxie. Wybierz silnik albo zostaw Auto!",
+          "timestamp_ms": 0,
+          "conversation_id": "",
+          "model_id": "gemini-4-neon-high"
+        }
+      ]
+    },
+    {
+      "id": "emp-5",
+      "name": "Tomek",
+      "title": "QA & Build Hunter",
+      "department": "qa",
+      "desk_id": "desk-qa-1",
+      "room_id": "qa",
+      "model_id": "gemini-helium-medium",
+      "avatar_color": "#e2b28e",
+      "shirt_color": "#f59e0b",
+      "personality": "Sceptyczny tester, sprawdza błędy runtime, kolizje, kompilację i krawędziowe przypadki.",
+      "status": "done",
+      "status_text": "Gotowe! Podejdź sprawdzić.",
+      "active_tool": "",
+      "active_conversation_id": "195d90c1-5711-4351-9961-985a28cd9267",
+      "active_project_slug": "simple-boom",
+      "active_project_category": "web",
+      "total_steps": 1,
+      "total_input_tokens": 0,
+      "total_output_tokens": 0,
+      "tasks_completed": 1,
+      "chat": [
+        {
+          "sender": "employee",
+          "text": "Szefie, jak coś trzeba przetestować, skompilować albo naprawić — podsyłaj do QA Lab.",
+          "timestamp_ms": 0,
+          "conversation_id": "",
+          "model_id": "gemini-4-hydrogen-high"
+        },
+        {
+          "sender": "system",
+          "text": "Szef przełączył model pracownika na: Gemini Helium (Medium)",
+          "timestamp_ms": 0,
+          "conversation_id": "",
+          "model_id": "gemini-helium-medium"
+        },
+        {
+          "sender": "boss",
+          "text": "Zlecam audyt QA i poprawę błędów w projekcie web/simple-boom. ",
+          "timestamp_ms": 8164154,
+          "conversation_id": "195d90c1-5711-4351-9961-985a28cd9267",
+          "model_id": "gemini-helium-medium"
+        },
+        {
+          "sender": "employee",
+          "text": "Szefie, skończyłem! Podsumowanie: Jesteś **Tomek (QA & Build Hunter)** w dziale **QA & Build Lab** studia **Agents Company 3D**.",
+          "timestamp_ms": 8166348,
+          "conversation_id": "195d90c1-5711-4351-9961-985a28cd9267",
+          "model_id": "gemini-helium-medium"
+        }
+      ]
+    }
+  ],
+  "fired_recent": [],
+  "projects": [
+    {
+      "slug": "simple-boom",
+      "category": "web",
+      "title": "Simple Boom",
+      "path": "./projects/web/simple-boom",
+      "has_index_html": false,
+      "has_run_sh": false,
+      "native_stack": "Auto",
+      "files": [
+        "assets",
+        "css",
+        "js"
+      ],
+      "assigned_employee_id": "emp-1",
+      "last_conversation_id": "59ed7932-06cd-43d3-9a95-3f1153592233",
+      "preview_url": "",
+      "launch_status": ""
+    }
+  ],
+  "contracts": [
+    {
+      "id": "c-web-coffee",
+      "title": "Kawiarnia Specialty - Landing",
+      "category": "web",
+      "department": "web",
+      "native_stack": "Auto",
+      "prompt": "Stwórz nowoczesny, elegancki landing page kawiarni specialty 'Czarna Ziarenko' z animowanym menu napojów, filtrem kategorii (Espresso / Przelew / Desery), sekcją lokalizacji i koszykiem zamówienia demo."
+    },
+    {
+      "id": "c-web-dash",
+      "title": "Dashboard Analityczny SaaS",
+      "category": "web",
+      "department": "web",
+      "native_stack": "Auto",
+      "prompt": "Zbuduj interaktywny dashboard analityczny SaaS z wykresem przychodów (Canvas/SVG), przełącznikiem okresu (7d/30d/12m), tabelą klientów z wyszukiwarką i trybem ciemnym."
+    },
+    {
+      "id": "c-wgame-snake",
+      "title": "Neon Snake Arcade",
+      "category": "web-games",
+      "department": "web-games",
+      "native_stack": "Auto",
+      "prompt": "Zrób soczystą grę Neon Snake w HTML5 Canvas z power-upami (spowolnienie czasu, podwójne punkty, tarcza), efektami cząsteczek, dźwiękami WebAudio, tabelą rekordów localStorage i ekranem start/restart."
+    },
+    {
+      "id": "c-wgame-td",
+      "title": "Cyber Tower Defense",
+      "category": "web-games",
+      "department": "web-games",
+      "native_stack": "Auto",
+      "prompt": "Stwórz grywalne Tower Defense na Canvasie: fale przeciwników idących po ścieżce, 3 typy wież (Laser, Spowalniająca, Działo), ulepszenia po kliknięciu, złoto, życia bazy i przycisk pauzy/przyspieszenia x2."
+    },
+    {
+      "id": "c-ngame-invaders",
+      "title": "Natywny Space Shooter",
+      "category": "native-games",
+      "department": "native-games",
+      "native_stack": "Auto",
+      "prompt": "Zbuduj prawdziwą natywną grę desktopową Space Shooter na Linuxa (sprawdź najpierw czy dostępny jest Blood UI, Rust/macroquad, C++ SDL2/Raylib lub Python Pygame/Tkinter i wybierz działający stos), z falami wrogów, strzelaniem, tarczą, punktacją, restartem i skryptem uruchamiającym run.sh."
+    },
+    {
+      "id": "c-ngame-dungeon",
+      "title": "Natywny Dungeon Roguelike",
+      "category": "native-games",
+      "department": "native-games",
+      "native_stack": "Auto",
+      "prompt": "Stwórz prawdziwą natywną grę desktopową Dungeon Roguelike z generowanym lochiem, ruchem gracza (WASD/strzałki), przeciwnikami, skarbami, HP i poziomami. Zapewnij kompilację / weryfikację uruchomienia oraz wykonywalny plik run.sh."
+    }
+  ]
+}

@@ -1,0 +1,151 @@
+namespace agents_company
+
+/// Available Antigravity reasoning model entry for employees in Agents Company 3D.
+@derive(std.Json, Eq, Show)
+pub struct ModelOption {
+    pub id: str
+    pub family: str
+    pub effort: str
+    pub label: str
+    pub role_hint: str
+}
+
+/// Returns the catalog of Antigravity models (Orchestrator, Neon, Carbon, Helium, Hydrogen).
+pub fn model_catalog() -> Vec<ModelOption> {
+    [
+        ModelOption {
+            id: "gemini-pro-orchestrator",
+            family: "Orchestrator",
+            effort: "Auto",
+            label: "Orchestrator (Planner + Executor)",
+            role_hint: "Tech Lead / Principal",
+        },
+        ModelOption {
+            id: "gemini-4-neon-xhigh",
+            family: "Gemini Neon",
+            effort: "Extra",
+            label: "Gemini Neon (Extra)",
+            role_hint: "Principal Architect",
+        },
+        ModelOption {
+            id: "gemini-4-neon-high",
+            family: "Gemini Neon",
+            effort: "High",
+            label: "Gemini Neon (High)",
+            role_hint: "Staff / Native Engine",
+        },
+        ModelOption {
+            id: "gemini-4-neon-medium",
+            family: "Gemini Neon",
+            effort: "Medium",
+            label: "Gemini Neon (Medium)",
+            role_hint: "Senior Engineer",
+        },
+        ModelOption {
+            id: "gemini-4-neon-low",
+            family: "Gemini Neon",
+            effort: "Low",
+            label: "Gemini Neon (Low)",
+            role_hint: "Fast Neon",
+        },
+        ModelOption {
+            id: "gemini-4-carbon-high",
+            family: "Gemini Carbon",
+            effort: "High",
+            label: "Gemini Carbon (High)",
+            role_hint: "Senior Deep Engineer",
+        },
+        ModelOption {
+            id: "gemini-4-carbon-medium",
+            family: "Gemini Carbon",
+            effort: "Medium",
+            label: "Gemini Carbon (Medium)",
+            role_hint: "Senior Engineer",
+        },
+        ModelOption {
+            id: "gemini-4-carbon-low",
+            family: "Gemini Carbon",
+            effort: "Low",
+            label: "Gemini Carbon (Low)",
+            role_hint: "Fast Carbon",
+        },
+        ModelOption {
+            id: "gemini-helium-xhigh",
+            family: "Gemini Helium",
+            effort: "Extra",
+            label: "Gemini Helium (Extra)",
+            role_hint: "Focused Deep Specialist",
+        },
+        ModelOption {
+            id: "gemini-helium-high",
+            family: "Gemini Helium",
+            effort: "High",
+            label: "Gemini Helium (High)",
+            role_hint: "Mid / Fast Specialist",
+        },
+        ModelOption {
+            id: "gemini-helium-medium",
+            family: "Gemini Helium",
+            effort: "Medium",
+            label: "Gemini Helium (Medium)",
+            role_hint: "Mid / Fast UI",
+        },
+        ModelOption {
+            id: "gemini-helium-low",
+            family: "Gemini Helium",
+            effort: "Low",
+            label: "Gemini Helium (Low)",
+            role_hint: "Quick Iteration",
+        },
+        ModelOption {
+            id: "gemini-4-hydrogen-xhigh",
+            family: "Gemini Hydrogen",
+            effort: "Extra",
+            label: "Gemini Hydrogen (Extra)",
+            role_hint: "Junior+ Thorough",
+        },
+        ModelOption {
+            id: "gemini-4-hydrogen-high",
+            family: "Gemini Hydrogen",
+            effort: "High",
+            label: "Gemini Hydrogen (High)",
+            role_hint: "Junior / QA",
+        },
+        ModelOption {
+            id: "gemini-4-hydrogen-medium",
+            family: "Gemini Hydrogen",
+            effort: "Medium",
+            label: "Gemini Hydrogen (Medium)",
+            role_hint: "Junior Generalist",
+        },
+        ModelOption {
+            id: "gemini-4-hydrogen-low",
+            family: "Gemini Hydrogen",
+            effort: "Low",
+            label: "Gemini Hydrogen (Low)",
+            role_hint: "Helper / Quick Check",
+        },
+    ]
+}
+
+/// Checks whether a model ID is present in the Antigravity model catalog.
+pub fn is_valid_model(id: str) -> bool {
+    let items = model_catalog()
+    for m in items {
+        if m.id == id {
+            return true
+        }
+    }
+    false
+}
+
+/// Returns a human-readable label for a model ID.
+pub fn model_label(id: str) -> str {
+    let items = model_catalog()
+    for m in items {
+        if m.id == id {
+            return m.label.clone()
+        }
+    }
+    id.clone()
+}
